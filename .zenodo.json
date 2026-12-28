@@ -1,0 +1,41 @@
+{
+  "title": "A Fixed-Temperature Dichotomy for Dynamic Softmax Attention",
+  "upload_type": "publication",
+  "publication_type": "preprint",
+  "publication_date": "2026-12-28",
+  "version": "1.0.0",
+  "creators": [
+    {
+      "name": "Peng, Qian",
+      "orcid": "0009-0009-2486-2485"
+    },
+    {
+      "name": "Wu, Peiwei",
+      "orcid": "0009-0008-3096-1669"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Peng, Qian",
+      "type": "ContactPerson",
+      "orcid": "0009-0009-2486-2485"
+    }
+  ],
+  "description": "This preprint studies scalar softmax attention under whole-row replacements and fresh queries. For each fixed temperature coefficient, a randomized index supports near-linear construction and space, polylogarithmic replacement time and truly sublinear worst-case queries. The sampler supports queries chosen from previous answers. Under the randomized low-dimensional Orthogonal Vectors hypothesis, no common positive query saving with fixed polynomial construction works for all coefficients in an envelope tending to infinity. An unconditional lower bound applies to independently stored records with adaptive interval probes. The release includes the LaTeX source and a standalone Python program for exact finite checks.",
+  "keywords": [
+    "softmax attention",
+    "dynamic data structures",
+    "rejection sampling",
+    "orthogonal vectors",
+    "locality-sensitive hashing"
+  ],
+  "language": "eng",
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy",
+      "scheme": "url",
+      "relation": "isSupplementedBy",
+      "resource_type": "software"
+    }
+  ]
+}

@@ -1,0 +1,1364 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[letterpaper,hmargin=1.16in,top=1in,bottom=1.06in,footskip=28pt]{geometry}
+\usepackage[nomath]{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage{xcolor}
+\definecolor{linkink}{rgb}{0.075,0.16,0.26}
+\usepackage[colorlinks=true,allcolors=linkink,allbordercolors=linkink,
+  hyperfootnotes=false,
+  pdfauthor={Qian Peng and Peiwei Wu},
+  pdftitle={A Fixed-Temperature Dichotomy for Dynamic Softmax Attention},
+  pdfsubject={Randomized data structures for approximate softmax attention},
+  pdfkeywords={dynamic data structures, softmax attention, sampling, orthogonal vectors}]{hyperref}
+\usepackage{bookmark}
+\urlstyle{same}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\theoremstyle{definition}
+\newtheorem*{hypothesis}{Hypothesis}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\polylog}{\mathop{\mathrm{polylog}}\nolimits}
+\newcommand{\TV}{d_{\mathrm{TV}}}
+\newcommand{\Oh}{\widetilde{O}}
+\newcommand{\ind}{\mathbf{1}}
+\newcommand{\bits}{\{-1,1\}}
+\newcommand{\eps}{\varepsilon}
+\DeclareMathOperator{\Bin}{Bin}
+\DeclareMathOperator{\med}{med}
+\setlength{\emergencystretch}{1.5em}
+\setlength{\parindent}{1.3em}
+\setlength{\skip\footins}{18pt plus 2pt minus 2pt}
+\clubpenalty=8000
+\widowpenalty=8000
+\displaywidowpenalty=8000
+\raggedbottom
+
+\title{A Fixed-Temperature Dichotomy for\\Dynamic Softmax Attention}
+\author{Qian Peng\thanks{Corresponding author. E-mail: qianpeng@student.unimelb.edu.au}
+  \and Peiwei Wu}
+\date{December 28, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study a table of \(n\) key--value pairs that supports row replacements
+and fresh queries. For keys and queries in \([-1,1]^d\), with
+\(d\le\lceil\log_2 n\rceil^2\), the weight of a key \(k\) at query \(x\)
+is \(n^{C\langle x,k\rangle/d}\).
+For each fixed integer \(C\ge1\), we obtain near-linear construction and
+space, polylogarithmic replacement time, and worst-case query time
+\(\Oh(n^{1-1/(16C^2)})\).
+For scalar values in \([-1,1]\), the additive error is at most \(1/10\)
+with high probability throughout a polynomial sequence of operations
+chosen from past answers. The algorithm samples from the full distribution
+by combining a random rank threshold, a capped search for heavy rows,
+and rejection sampling. Under the randomized low-dimensional Orthogonal
+Vectors hypothesis, no fixed polynomial construction bound and common
+positive query saving work for all \(1\le C\le G(n)\) when \(G(n)\to\infty\),
+even for static tables. For independently stored records with adaptive
+interval probes and near-linear space, we prove unconditionally that the
+largest saving has order \(1/C^2\).
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+A softmax query assigns a weight to every stored row. Suppose one
+row has weight \(n\) and value \(a\), while the other \(n-1\) rows
+each have weight one and value \(b\). The weighted average is
+\[
+ \frac{na+(n-1)b}{2n-1}.
+\]
+A uniform sample of sublinear size is likely to miss the exceptional
+row. Returning its value alone ignores nearly half the mass. An
+accurate answer must account for both contributions, even after
+a replacement changes which row stands out.
+
+We ask when a data structure can do this in truly sublinear time.
+By \emph{fixed temperature} we mean that the coefficient \(C\) of
+\(\ln n\) in the logits is fixed. The effective inverse temperature on
+normalized scores is \(C\ln n\). Each fixed integer \(C\ge1\) permits
+a polynomial saving in query time. Under a hypothesis on low-dimensional
+Orthogonal Vectors, no common saving works for all these coefficients,
+even for one query on a static table.
+
+\subsection{Model and main results}\label{sec:model}
+
+Write \([n]=\{1,\ldots,n\}\), let \(n\ge2\), set \(L=\lceil\log_2 n\rceil\),
+and suppose \(1\le d\le L^2\). The table stores pairs
+\((k_i,v_i)\in[-1,1]^d\times[-1,1]\) indexed by \(i\in[n]\).
+A replacement specifies an index and a complete new pair. The size
+\(n\) stays fixed. A query supplies a fresh \(x\in[-1,1]^d\). We write
+\[
+ s_i=\frac{\langle x,k_i\rangle}{d},\qquad
+ w_i=n^{Cs_i},\qquad Z=\sum_{i=1}^n w_i,\qquad
+ p_i=\frac{w_i}{Z},\qquad F(x)=\sum_{i=1}^n p_i v_i .
+\]
+The goal is to estimate \(F(x)\). Logarithms denoted by \(\ln\) are
+natural. With logits \(QK^\top/d\), multiplying both factors by
+\(B=\sqrt{C\ln n}\) gives precisely this normalization. The rescaling is
+an algebraic identity. Our implementation uses the original coordinates.
+
+All input coordinates and values are fixed-point dyadics with
+\(O(\log n)\) bits in a known format. We count operations on a word RAM
+with \(\Theta(\log n)\)-bit words, including random bits and arithmetic.
+The notation \(\Oh\) suppresses powers of \(\log n\). All bounds hold
+for sufficiently large \(n\), with constants allowed to depend on the
+fixed parameters and the precision bound.
+
+\begin{theorem}[Dynamic softmax sampling]\label{thm:upper}
+For every fixed integer \(C\ge1\) and fixed \(A>0\), a randomized data
+structure has the following worst-case bounds, including all failure
+paths.
+\begin{center}
+\normalfont
+\begin{tabular}{@{}ll@{}}
+\toprule
+Resource & Bound \\
+\midrule
+Construction time and space & \(n\,\polylog n\) \\
+Whole-row replacement time & \(\polylog n\) \\
+Query time & \(n^{1-1/(16C^2)}\,\polylog n\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+With probability at least \(1-n^{-3}\), all answers in a sequence of at
+most \(n^A\) operations have absolute error at most \(1/10\). The next
+operation may depend on previous answers. The coins, internal state,
+failure events, running times and memory accesses are private.
+
+A query can instead return \(R=\Theta_A(\log n)\) row indices.
+The law of the entire interaction is within \(n^{-4}\) in total
+variation of an ideal interaction in which, conditional on the past,
+each query returns \(R\) fresh independent samples from its current
+\(p\). The scalar estimate averages the sampled values.
+\end{theorem}
+
+The converse uses a randomized hypothesis in logarithmic dimension.
+Orthogonality here means that the ordinary integer inner product is zero.
+
+\begin{hypothesis}[Randomized low-dimensional Orthogonal Vectors, LDOV]
+For every \(\gamma>0\) there is a constant \(c>0\) for which no
+bounded-error randomized algorithm in time \(O(N^{2-\gamma})\) decides
+whether two lists of \(N\) Boolean vectors in dimension
+\(\lceil c\log_2 N\rceil\) contain an orthogonal cross-pair.
+\end{hypothesis}
+
+\begin{theorem}[Dependence on the coefficient]\label{thm:lower}
+Assume randomized LDOV. For every fixed \(k\ge1\) and \(\delta>0\)
+there is a fixed integer \(C_*\ge1\) for which no randomized structure
+has both \(O(n^k)\) construction time and \(O(n^{1-\delta})\) query
+time with absolute error at most \(1/10\) and success probability at
+least \(2/3\) on every input. This holds for a static table, one fresh
+query, \(d=O(\log n)\) and values in \(\{0,1\}\).
+\end{theorem}
+
+An \emph{envelope} \(G\) permits all coefficients \(1\le C\le G(n)\).
+For bounded envelopes, one fixed integer upper bound on \(C\) suffices
+for the index, even if the actual coefficient is a dyadic specified
+with each query. For envelopes tending to infinity,
+Theorem~\ref{thm:lower} conditionally rules out any common positive
+saving with a fixed polynomial build bound. The distinction is between
+bounded envelopes and those tending to infinity. A sequence of isolated
+spikes may fail to contain \(C_*\) at infinitely many sizes. Requiring
+the single coefficient \(C=G(n)\) at every size also changes the problem.
+
+\subsection{How the algorithm uses the score distribution}
+
+The algorithm first draws a small pilot sample to find a score \(t\)
+with two rank guarantees. Many rows reach \(t\), but few strictly
+exceed it. The first guarantee lower-bounds the normalizing mass. The
+second controls the number of rows we have to inspect. Using the
+right inequality at each step allows a single score to occur \(n\) times.
+
+We search for every row with \(s_i>t+3/(4C)\). A key bit and its query
+counterpart agree with probability \(1/2+(s_i-t)/4\).
+Only the query side needs \(t\). We enumerate nearby binary addresses
+and cap both the number of addresses and the number of rows read.
+All rows outside the reported set have weight at most \(n^{3/4}\)
+times the weight at \(t\). This common bound and the pilot rank make
+rejection sampling affordable. Each row receives exactly the right
+number of accepting positions for its rounded weight. Consequently
+different successful searches lead to the same sampling law. This fact
+lets us compare a sequence of adaptive queries with an ideal process
+that is independent of the index seeds.
+
+Sections~\ref{sec:report} and~\ref{sec:sample} prove
+Theorem~\ref{thm:upper}, including its finite-precision and interaction
+guarantees. Section~\ref{sec:norm} gives a Euclidean extension.
+Section~\ref{sec:lower} proves Theorem~\ref{thm:lower}.
+Section~\ref{sec:spread} distinguishes bounded factors from bounded
+logit spread. Section~\ref{sec:records} gives a quantitative
+unconditional bound for ordered records, and Section~\ref{sec:lists}
+explains why accurate top lists can cost more than softmax estimation.
+
+\subsection{Relation to previous work}
+
+\paragraph{Attention and the size of the entries.}
+Alman and Song~\cite[Theorems 3.8 and 4.6]{alman} study static batch
+attention in logarithmic dimension. Their upper bound covers
+\(B=o(\sqrt{\log n})\), and their hardness result chooses constants
+after the requested saving and uses polynomial precision. Here we work
+at \(B^2=C\ln n\) with constant additive error. Answering \(n\) queries
+without replacements gives a truly subquadratic batch algorithm for
+each fixed \(C\). Li's spread bound~\cite{li} uses a different promise
+on the logits. We give a concrete separation in
+Section~\ref{sec:spread}. In dynamic attention maintenance,
+van den Brand, Song and Zhou~\cite{dynamic} consider entry changes
+to \(K,V\) and indexed access for a fixed query matrix. Our interface
+accepts a query vector that was unavailable at construction.
+
+\paragraph{Retrieval and sampling.}
+Mussmann, Levy and Ermon~\cite[Sections 3 and 8]{mussmann} relate
+log-linear inference and sampling to approximate top lists.
+Haris~\cite[Appendix C]{haris} analyzes a concentric hashing
+construction whose exponent depends on the radii gaps.
+The distinction between logit error and normalized score error is
+essential at our scale. Our search allows a logit interval of width
+\((3/4)\ln n\) above the pilot score and prescribes no list length.
+Combining selected points with sampling also has a precedent in
+kernel density estimation~\cite[Algorithm 1 and Corollary 4]{deann}.
+We use ideas from multi-probe hashing~\cite{lv} and asymmetric
+inner-product hashing~\cite{neyshabur}.
+The comparison with the list-of-points tradeoff of Andoni
+et al.~\cite{andoni} concerns the access model as well as the exponent.
+We allow arbitrary adaptive interval probes, including a scan that
+stops inside a bucket.
+
+\section{Finding the heavy rows}\label{sec:report}
+
+Throughout the cube construction set
+\[
+ \Delta=\frac{1}{16C^2},\qquad
+ M=2^{L-\lfloor L\Delta\rfloor},\qquad
+ m=(\lceil A\rceil+12)L .
+\]
+The inequalities \(n\le2^L<2n\) imply
+\(n^{15/16}\le n^{1-\Delta}\le M<4n^{1-\Delta}\).
+We first treat \(L\ge2048C^2\) and use exact discrete randomness.
+Section~\ref{sec:coins} bounds the cost of generating it. We fix the
+logical table, the history of replacements and the next query independently
+of the index coins. Section~\ref{sec:interaction} removes this restriction
+for the interaction.
+
+\subsection{Two ranks at one threshold}
+
+A pilot draws \(b=\lceil n^{1/8}\rceil\) uniform indices with replacement
+and returns their maximum score. Let \(t\) be the median of \(2m+1\)
+independent pilot maxima. The pilot coins are independent of the index.
+
+\begin{lemma}[Pilot ranks]\label{lem:pilot}
+Put \(k=\lceil n^{13/16}\rceil\) and \(u=\lfloor n^{15/16}\rfloor\).
+With probability at least \(1-2^{-m}\),
+\begin{equation}\label{eq:ranks}
+ \#\{i:s_i\ge t\}\ge k,\qquad
+ \#\{i:s_i>t\}\le u .
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+Order the scores from largest to smallest, breaking ties by index for
+this argument. If fewer than \(k\) rows reach a pilot maximum, some
+draw hit the first \(k-1\) indices. This costs at most
+\(b(k-1)/n\le2n^{-1/16}\) in probability. If more than \(u\) scores
+strictly exceed the maximum, all draws missed the first \(u+1\) indices.
+This costs at most \(\exp(-b(u+1)/n)\le\exp(-n^{1/16})\).
+The two bounds sum to less than \(1/8\) in the stated range.
+
+The good thresholds form the closed interval from the \((u+1)\)-st
+score to the \(k\)-th score. A median outside this interval requires
+at least \(m+1\) bad pilots. A union bound over their possible positions
+gives \(2^{2m+1}8^{-(m+1)}\le2^{-m}\).
+\end{proof}
+
+We seek exactly the set
+\[
+ H=\{i:s_i>t+3/(4C)\}.
+\]
+A score equal to the cutoff stays outside \(H\). The algorithm need
+only evaluate the scores of the pilot draws and the indices it inspects
+during search and sampling. The ordering in Lemma~\ref{lem:pilot}
+costs no work.
+
+\subsection{Fixed key bits and a query-dependent threshold}\label{sec:bits}
+
+Construct \(m\) independent tables. There are \(L\) independent bits
+per table. For each bit a fair coin at construction selects one of the
+following rules.
+
+\paragraph{Coordinate rule.}
+Store a uniform coordinate \(J\in[d]\) and a uniform rounding seed.
+Use that same seed for every key, choosing sign \(+1\) for row \(i\)
+when the seed falls below \((1+k_{iJ})/2\). The query uses a fresh,
+independent seed with threshold \((1+x_J)/2\). Each sign is \(-1\)
+when its own seed is at least its threshold.
+
+\paragraph{Threshold rule.}
+Every key sign is \(+1\). The query sign is \(+1\) with probability
+\((1-t)/2\) and \(-1\) otherwise, using a fresh coin.
+
+\medskip
+On the coordinate branch the conditional mean of the product of the
+signs is \(x_Jk_{iJ}\). Averaging over \(J\) gives \(s_i\), including
+the factor \(1/d\). The other branch contributes mean product \(-t\).
+Converting products into equalities gives the match probability
+\begin{equation}\label{eq:match}
+ \pi_i=\frac12+\frac{s_i-t}{4}.
+\end{equation}
+For a fixed row and fixed pilot outcome, the match count has law
+\(\Bin(L,\pi_i)\) over construction and query coins. This distribution
+uses independence across bits. Within a table, two rows can be perfectly
+correlated. Conditioning on a realized index can also change the law.
+All dependence on \(t\) is on the query side, so a replacement uses
+only the stored seeds.
+
+Probe the Hamming ball around the query signature of radius
+\[
+ r=\left\lfloor L\left(\frac12-\frac5{32C}\right)\right\rfloor .
+\]
+A signature lies in the ball precisely when its match count is at least
+\(L-r=\lceil L(1/2+5/(32C))\rceil\). Call rows with \(s_i\le t\)
+\emph{far}. For such a row, Hoeffding's inequality gives
+\begin{equation}\label{eq:far}
+ \Pr[\text{address of }i\text{ lies in the ball}]
+ \le e^{-25L/(512C^2)}\le 2^{-L\Delta},
+\end{equation}
+since \(32\ln 2<25\). For \(i\in H\), the mean match fraction is
+greater than \(1/2+6/(32C)\). A miss has match count strictly below
+the real threshold, so
+\begin{equation}\label{eq:miss}
+ \Pr[\text{address of }i\text{ lies outside the ball}]
+ \le e^{-L/(512C^2)}\le e^{-4}<1/16 .
+\end{equation}
+Thus rounding the Hamming radius costs no extra bit in either tail.
+
+\subsection{Address enumeration and a separate cap on rows}\label{sec:caps}
+
+For every possible query signature the number of addresses is
+\begin{equation}\label{eq:ball}
+ D_r=\sum_{j=0}^r\binom Lj
+ =2^L\Pr[\Bin(L,1/2)\ge L-r]
+ \le 2^L e^{-25L/(512C^2)}\le M.
+\end{equation}
+To enumerate them, start with the empty set of flipped positions.
+Emit the current set and, if it has size less than \(r\), recursively
+append each position larger than its last position, in order. At the
+root all positions are eligible. Every nonempty set has a unique parent
+obtained by removing its largest position. The full traversal has
+\(D_r\) calls, \(D_r-1\) child iterations and depth at most \(L+1\).
+Taking the exclusive OR of each mask with the query signature gives
+distinct addresses. Even copying the whole address each time costs
+only \(O(LD_r)\), including lookups at empty buckets.
+
+A bound on addresses alone gives no worst-case bound on row visits.
+For instance, when every key is identical, the pilot always returns
+their common score. All rows occupy one address. By~\eqref{eq:match}
+a full traversal sees the entire table with probability \(D_r/2^L\)
+and no rows otherwise. The values can still be arbitrary. We therefore
+stop each table as soon as we have read \(32M\) rows, retaining the
+indices already seen.
+
+\begin{lemma}[Capped reporting]\label{lem:report}
+Inspect the visited rows, test the defining inequality for \(H\)
+exactly, and take the union of all qualifying indices. Conditional on
+any pilot satisfying~\eqref{eq:ranks}, the probability that the union
+differs from \(H\) is at most \(n8^{-m}\).
+\end{lemma}
+
+\begin{proof}
+In one table let \(X\) count all row occurrences in a hypothetical
+complete traversal. Each row occurs once, and different addresses have
+disjoint lists. At most \(u\) rows strictly exceed \(t\). Every tie at
+\(t\) satisfies~\eqref{eq:far}, so linearity of expectation gives
+\[
+ \E X\le u+n2^{-L\Delta}\le 2M .
+\]
+By Markov's inequality, \(\Pr[X>32M]\le1/16\).
+A large tied bucket can exhaust the budget before a required address
+is read. For each particular \(i\in H\), charge the entire overflow
+event to its failure probability. Combining this with~\eqref{eq:miss}
+bounds the chance of failing to read \(i\) by less than \(1/8\).
+Independence between overflow and an address hit is unnecessary.
+
+The tables are independent for the fixed history and pilot. The chance
+of missing \(i\) in all of them is at most \(8^{-m}\). Sum over the
+required indices. The exact test prevents false positives.
+\end{proof}
+
+\subsection{Construction, replacements and scratch space}
+
+Each table has a dense directory of \(2^L<2n\) list heads. Store one
+entry per index with its address and its previous and next links.
+For a replacement, unlink the old entry in each table, overwrite the
+row, recompute the \(mL\) bits from the fixed seeds, and insert the new
+entries. Each list edit takes constant time. Identical keys retain
+distinct indices even when only the values change.
+
+Initialize a Boolean mark array once. Record each newly marked index
+on a separate list and clear just those marks on every return path.
+This removes duplicates across tables. Sorting the pilot maxima,
+forming addresses and testing scores cost at most a polylogarithmic
+factor per item. Construction and space cost \(\Oh(n)\), and a
+replacement costs \(\polylog n\). The pilots inspect \(O(mn^{1/8})\)
+rows, and the search makes at most \(mM\) address probes and \(32mM\)
+row visits. Even on a bad pilot the algorithm processes only this many
+occurrences. The total reporting time is \(\Oh(M)\), and the joint
+failure probability for the ranks and the report is at most
+\(2^{-m}+n8^{-m}\).
+
+\section{Sampling from the full distribution}\label{sec:sample}
+
+We use integer weights to define a single target law that depends on the
+current rows and query. The pilot and the index affect the cost of sampling from this law.
+Every row, including each one outside \(H\), retains positive mass.
+
+\subsection{A one-sided rounding guarantee}\label{sec:weights}
+
+Multiplying every weight by \(n^C\) preserves \(p\) and gives
+\(W(s)=n^{C(1+s)}\in[1,n^{2C}]\). Set \(P=2m\) and \(h=2^{-P}\).
+
+\begin{lemma}\label{lem:weight}
+For any input score \(s\), one can compute a positive integer \(a(s)\)
+in polylogarithmic time such that
+\begin{equation}\label{eq:weight}
+ (1-2^{-m})2^P W(s)\le a(s)\le 2^P W(s).
+\end{equation}
+For a fixed precision bound the intermediate integers use
+\(O_{A,C}(\log n)\) bits.
+\end{lemma}
+
+\begin{proof}
+Compute the dot product with a common dyadic denominator and divide by
+\(d\) as a rational. A score need not be dyadic. Write \(e=C(1+s)\)
+and \(b=\lfloor e\rfloor\). Truncate \(e-b\) to binary fractional
+digits \(b_1,\ldots,b_P\), with \(b_1\) the most significant.
+Starting with \(y=1\), process \(j=P,P-1,\ldots,1\) by the rule
+\[
+ y\ \gets\ h\left\lfloor h^{-1}\sqrt{n^{b_j}y}\right\rfloor .
+\]
+If \(y=hY\), the new integer \(Y\) is the integer square root of
+\(2^P n^{b_j}Y\). Output \(a(s)=2^P n^b y\).
+
+Without rounding, the final nested root is \(n^{\sum_j b_j2^{-j}}\).
+Each root is at least one, so rounding down retains at least \(1-h\)
+of its value. Each subsequent square root halves the exponent of this
+relative factor. As \(1+1/2+1/4+\cdots=2\), the retained factor is at
+least \((1-h)^2\). Truncation retains at least \(n^{-h}\ge1-h\ln n\).
+Thus the total relative loss is at most \((2+\ln n)h\le2^{-m}\).
+The claimed bit bound follows from \(P=O_A(\log n)\), \(0\le e\le2C\)
+and the input format. Shifts, long division and integer square root by
+bisection suffice.
+\end{proof}
+
+Write \(a_i=a(s_i)\), \(S=\sum_i a_i\) and
+\(\widehat p_i=a_i/S\). By~\eqref{eq:weight},
+\(\widehat p_i\ge(1-2^{-m})p_i\). Summing the deficits
+\((p_i-\widehat p_i)_+\) gives \(\TV(\widehat p,p)\le2^{-m}\).
+We use \(S\) only for the analysis of the indexed algorithm.
+
+\subsection{An integer proposal with two parts}\label{sec:proposal}
+
+Suppose the ranks in~\eqref{eq:ranks} hold and the report is exactly \(H\).
+Define
+\[
+ U=2\lceil n^{3/4}\rceil a(t),\qquad S_H=\sum_{i\in H}a_i .
+\]
+For each \(i\notin H\) we have \(W(s_i)\le n^{3/4}W(t)\), so
+\(a_i\le U\) by~\eqref{eq:weight}. At least \(k\) scores reach \(t\),
+which gives \(S\ge k a(t)/2\) by the same inequality. The proposal
+length relative to the accepting mass is therefore bounded by
+\begin{equation}\label{eq:ratio}
+ \frac{S_H+nU}{S}
+ \le 1+\frac{4n\lceil n^{3/4}\rceil}{k}
+ \le 1+8n^{15/16}\le9M .
+\end{equation}
+
+Form prefix sums of the \(a_i\) on \(H\), in any order. Draw a uniform
+integer \(z\) from \([0,S_H+nU)\).
+\begin{enumerate}
+\item If \(z<S_H\), find the half-open prefix interval containing \(z\)
+by binary search and return the corresponding row index.
+\item Otherwise write \(z-S_H=(i-1)U+j\), with \(i\in[n]\) and
+\(0\le j<U\). Reject if \(i\in H\). For \(i\notin H\), compute \(a_i\)
+on demand. Return \(i\) if \(j<a_i\) and reject otherwise.
+\end{enumerate}
+Each heavy row has \(a_i\) accepting positions in the prefix and none
+in its own block. Each other row has \(a_i\) accepting positions in
+its block. Thus a success has law \(\widehat p\) for every good pilot
+and every prefix order, including the empty prefix. No normalizer
+estimate is needed. The signs of the values enter only at averaging.
+
+For each of \(R=400m\) draws, use an independent sequence of at most
+\(9Mm\) proposals. By~\eqref{eq:ratio}, a draw exhausts this budget with
+probability at most \((1-1/(9M))^{9Mm}\le e^{-m}\).
+Extending the proposal sequences beyond the cap couples the batch
+on good reporting to \(R\) independent draws from \(\widehat p\).
+
+\paragraph{All return paths.}
+Use the actual reported subset for both prefix construction and block
+membership, even if the search missed a row. If a tested light weight
+exceeds \(U\), a proposal budget is exhausted, or any query coin fails,
+return the fixed batch consisting of \(R\) copies of index \(1\).
+Discard the whole partial batch and clear all touched marks. No failure
+calls for a complete scan.
+
+For \(L<2048C^2\) use the row array alone, compute all integer weights
+on a query and draw directly from their prefix sums. In this range
+\(n/M\le2^{128}\), so the direct implementation fits the stated
+asymptotic bound. The cutoff makes the constants large. It gives no
+prediction of practical running times.
+
+\subsection{Finite random bits and worst-case costs}\label{sec:coins}
+
+A coin of rational probability \(a/b\) can be generated by comparing a
+uniform integer below \(b\) with \(a\). For \(b>1\) draw
+\(\lceil\log_2 b\rceil\) independent fair bits and retry on out-of-range
+integers. Each trial succeeds with probability at least \(1/2\).
+Stop after \(2m\) trials, with failure probability at most \(2^{-2m}\).
+The case \(b=1\) is deterministic. This procedure covers random
+coordinates, pilot indices, threshold coins and proposal positions.
+For a shared key bit, one more bit than the maximum fractional
+precision of an input coordinate specifies a uniform seed on the
+required grid for all future replacements.
+
+Round the integer counts involving fixed rational powers of \(n\)
+by integer root tests. Weight sums, proposal positions and the exact
+rational average all use \(O_{A,C}(\log n)\) bits. There are
+\(O(mM)\) address probes and row visits, and at most
+\(9MmR=3600m^2M\) proposals. All arithmetic, sorting, membership
+tests, random-bit generation and scratch resets add only polylogarithmic
+factors. The number of calls for uniform integers is at most
+\(\Oh(n)\), hence at most \(n^2\) eventually, per build or query.
+On build exhaustion substitute fixed legal seeds. Compare the capped
+coins with unlimited tapes up to the first exhaustion, before
+conditioning on any success event. The coupling costs at most
+\(n^2 2^{-2m}\) per build or query. Replacements use no fresh coins.
+
+\subsection{From a fixed history to adaptive queries}\label{sec:interaction}
+
+Let \(\sigma\) be the construction seeds generated with unlimited coins.
+For a fixed logical history \(h_0\) and a next query \(x\), let
+\(P_{\sigma,h_0,x}\) be the distribution of the actual batch, using
+fresh, capped query coins and those seeds. The replacements determine
+the list state from the initial table and \(\sigma\). Queries restore
+their scratch space and leave the index unchanged. Write
+\(P^*_{h_0,x}=p^{\otimes R}\) for the ideal batch law.
+
+\begin{lemma}\label{lem:kernel}
+For any fixed history and query as above,
+\begin{equation}\label{eq:kernel}
+ \begin{aligned}
+ \E_\sigma\,\TV(P_{\sigma,h_0,x},P^*_{h_0,x})
+ &\le 2^{-m}+n8^{-m}+R e^{-m}+R2^{-m}+n^2 2^{-2m}\\
+ &\le n^{-A-6}.
+ \end{aligned}
+\end{equation}
+\end{lemma}
+
+\begin{proof}
+First couple the query coins to unlimited integer draws. For a given
+seed and pilot, charge a failed rank or reporting event in full. On
+the remaining events, the unlimited proposal sequences give the same
+law \(\widehat p^{\otimes R}\), with truncation cost at most \(R e^{-m}\).
+The distance of that product law from \(p^{\otimes R}\) is at most
+\(R2^{-m}\) by coupling the draws separately. Convexity of total
+variation and averaging over \(\sigma\) now give the first inequality
+by Lemmas~\ref{lem:pilot} and~\ref{lem:report}. In the direct range
+the search and proposal errors are absent. The second inequality holds
+for large \(n\) by our choices of \(m\) and \(R\).
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:upper}]
+Include the private seed variable in the joint laws of the real and
+ideal interactions. First couple away build exhaustion, paying for it
+once. Run the same strategy in each interaction, including any
+independent random coins it uses. In the ideal process the transcript
+is independent of \(\sigma\). In the real process previous answers
+can change the conditional distribution of \(\sigma\).
+
+Let \(\mu,\nu\) be the current real and ideal joint laws, and let
+\(K,K^*\) advance them by one operation. The triangle inequality and
+contraction under the same transition give
+\[
+ \TV(\mu K,\nu K^*)\le
+ \TV(\mu,\nu)+\E_{z\sim\nu}\TV\bigl(K(z,\cdot),K^*(z,\cdot)\bigr).
+\]
+The second term uses the ideal history. Conditional on this history
+and its next query, the seed still has the construction law, so
+\eqref{eq:kernel} bounds that term. A replacement contributes zero.
+This argument also works when the strategy sees only the averages.
+Induction over at most \(n^A\) operations bounds the total distance by
+\(n^2 2^{-2m}+n^A n^{-A-6}\le n^{-4}\).
+
+In the ideal process, conditional on the past, the sampled values are
+independent in \([-1,1]\) with mean \(F(x)\). Hoeffding's inequality
+bounds the probability of error greater than \(1/10\) by
+\(2\exp(-R/200)=2e^{-2m}\) per query. A union bound and the transcript
+distance give \(2n^A e^{-2m}+n^{-4}\le n^{-3}\).
+The resource bounds follow from Sections~\ref{sec:report}
+and~\ref{sec:coins}.
+\end{proof}
+
+\paragraph{A coefficient supplied with the query.}
+For a dyadic \(0\le C'\le C\) in the input format, keep the pilot,
+signatures and cutoff for \(C\), and use \(C'\) when computing
+the integer weights. For a light row, \(C'(s_i-t)\le3/4\), so both
+bounds used in~\eqref{eq:ratio} still hold. An integer ceiling for a
+bounded envelope therefore gives a single index and a common saving.
+
+\section{A Euclidean norm bound}\label{sec:norm}
+
+\begin{corollary}\label{cor:norm}
+Allow dyadic keys and queries of Euclidean norm at most \(\sqrt d\),
+keeping the score \(\langle x,k_i\rangle/d\). Theorem~\ref{thm:upper}
+holds with query saving \(1/(64C^2)\). Theorem~\ref{thm:lower} still applies.
+\end{corollary}
+
+\begin{proof}
+The cube is contained in this domain, so the converse follows by
+restriction. For the upper bound, Cauchy--Schwarz gives \(|s_i|\le1\).
+We change the bit construction and the search parameters.
+
+\paragraph{The ideal bit.}
+Use separate lift coordinates for the query and key, as in asymmetric
+inner-product hashing~\cite[Theorem 5.3]{neyshabur}. The vectors
+\[
+ u(x)=\frac{(x,\sqrt{d-\|x\|_2^2},0)}{\sqrt d},
+ \qquad
+ z(k)=\frac{(k,0,\sqrt{d-\|k\|_2^2})}{\sqrt d}
+\]
+are unit vectors with inner product \(\langle x,k\rangle/d\).
+For two unit vectors of inner product \(s\), the signs of their
+projections on a standard Gaussian direction agree with probability
+\(h(s)=1-\arccos(s)/\pi\). Indeed, the projected direction in their
+plane is uniform in angle, and the disagreement sectors have total
+angle \(2\arccos(s)\). The endpoint cases follow directly.
+
+On the first fair branch store a direction and use the two projection
+signs. On the other branch the key sign is fixed. Make the query match
+it precisely when the projections of \((1,0)\) and
+\((t,\sqrt{1-t^2})\) on a fresh two-dimensional direction have
+\emph{different} signs. The ideal match probability is
+\[
+ \frac12+\frac{h(s_i)-h(t)}2 .
+\]
+It is at most \(1/2\) for a far row and greater than
+\(1/2+3/(8\pi C)\) for \(i\in H\), since \(h'(s)\ge1/\pi\) in the
+interior.
+
+\paragraph{Finite directions.}
+Replace each Gaussian coordinate by an independent sum of
+\(r_0=L^2(d+2)^2\) fair signs divided by \(\sqrt{r_0}\). The
+one-dimensional Berry--Esseen inequality~\cite[Section 5.2]{odonnell}
+bounds the distance between their distribution functions by
+\(1/\sqrt{r_0}\). Fix the sign at zero to be positive. Conditional on
+all other coordinates, each projection sign depends on a half-line
+or is constant. Agreement or disagreement is a union of at most two
+intervals, possibly including a singleton. Taking left limits at open
+endpoints handles atoms. Thus one coordinate replacement changes the
+probability by at most \(4/\sqrt{r_0}\). Telescoping over at most
+\(d+2\) coordinates costs at most \(4/L\le1/(256C)\) when
+\(L\ge8192C^2\). The same bound covers the two-dimensional branch.
+
+For sign evaluation discard the common positive denominators. Each
+test has the form \(a+b\sqrt c\ge0\) with rational \(a,b,c\) and
+\(c\ge0\). Signs and a comparison of squares decide it exactly.
+Generating, storing and evaluating each direction costs only
+polylogarithmic resources.
+
+\paragraph{Margins.}
+Use the match threshold \(1/2+3/(32C)\). The far mean lies at least
+\(23/(256C)\) below it. The required mean is at least \(1/(64C)\)
+above it, since \(3/(8\pi)>29/256\). As
+\(2(23/256)^2>(\ln 2)/64\), the far hit probability and the fraction
+of addresses probed are at most \(2^{-L/(64C^2)}\). The miss probability
+is at most \(\exp(-L/(2048C^2))\le e^{-4}<1/16\).
+Use \(M=2^{L-\lfloor L/(64C^2)\rfloor}\) in the preceding proofs.
+The ranks, weight bounds, caps and interaction argument all apply.
+Below this cutoff direct prefix sampling again has \(n/M\le2^{128}\).
+\end{proof}
+
+\section{Envelopes tending to infinity}\label{sec:lower}
+
+We prove Theorem~\ref{thm:lower} by converting a disjointness protocol
+into normalized attention rows. The coefficient is fixed after the
+desired query saving and construction exponent have been chosen.
+
+\subsection{The communication input}
+
+We use Rubinstein's one-way public-coin Merlin--Arthur protocol for
+disjointness~\cite[full version, Theorem 3.1]{rubinstein}. For \(D\)
+bits and \(2\le T\le D\), Merlin sends Alice a proof of length
+\(O((D/T)\log T)\) \emph{before} the public coins. The protocol uses
+\(O(\log D)\) public random bits, Bob sends \(O(T\log T)\) bits to
+Alice, and verification takes polynomial time in \(D\). For disjoint
+inputs some proof is accepted with probability one. For intersecting
+inputs every fixed proof is accepted with probability at most \(1/2\).
+
+For clarity, the gap comes from a systematic code whose coordinatewise
+products lie in a code of constant relative distance. Pad the inputs
+with zeros to form \(T\) equal blocks. Merlin claims the sum of the
+coordinatewise products of corresponding block encodings. Alice checks
+code membership and vanishing on the systematic part. There the true
+sum consists of intersection counts between \(0\) and \(T\). The
+field characteristic must exceed \(T\) to prevent wraparound.
+For disjoint inputs the true sum passes. For intersecting inputs a
+valid claim differs from it on some systematic coordinate, hence on
+a constant fraction of all coordinates. Bob supplies his block symbols
+at a public random coordinate for Alice to check. Constant repetition
+gives the stated soundness. We use the efficient code and the rates
+through the cited protocol.
+
+Chen and Williams~\cite[full version, Lemma~6.4]{chen} give a
+quantitative reduction via additive maximum inner product. Here a
+constant gap suffices.
+
+\subsection{Order of parameter choices}\label{sec:parameters}
+
+Fix \(k,\delta\). Suppose each fixed positive integer coefficient
+admits the same build and query exponents \(k\) and \(1-\delta\), with
+programs and constants allowed to depend on the coefficient. Round
+\(k\) up to an integer and weaken \(\delta\) to a positive rational at
+most \(1/2\) if needed. Define
+\[
+ \lambda=\frac1{2k},\qquad \eta=\lambda\delta,\qquad \gamma=\eta/2 .
+\]
+Choose \(c\) from randomized LDOV for this \(\gamma\), and take two
+lists of \(N\) vectors of dimension \(D=\lceil c\log_2 N\rceil\).
+Call the two lists red and blue. Orthogonal vectors have disjoint
+supports.
+
+Now choose a sufficiently large \emph{constant} \(T\). Since
+\(c\log T/T\to0\), we can leave strict slack for padding and use
+proofs of length
+\[
+ p_0=\left\lfloor(\eta/4)\log_2 N\right\rfloor
+\]
+for all sufficiently large \(N\). Pad shorter proofs and reject unused
+encodings. There are at most \(N^{\eta/4}\) strings to try. Similarly
+pad Bob's messages to a constant length \(b\), write \(q=2^b\), and set
+\[
+ C_*=8(q+1).
+\]
+The alphabet and the coefficient can be large, but both are independent
+of \(N\).
+
+\subsection{Separate maps for the two lists}\label{sec:embedding}
+
+Use \(R_0=64\lceil\log_2 N\rceil\) independent public tests, shared
+across all pairs and proofs. For a fixed intersecting pair and proof,
+Hoeffding's inequality bounds the probability that the empirical
+acceptance fraction \(f\) exceeds \(3/4\) by \(e^{-R_0/8}\).
+A union bound gives
+\[
+ \Pr[\text{some intersecting pair and proof have }f>3/4]
+ \le N^{2+\eta/4}e^{-R_0/8}=o(1).
+\]
+Call the complementary event simultaneous soundness. Every disjoint
+pair has a proof passing all the tests.
+
+For each proof, give each vector one block of \(q+1\) coordinates per
+test. Red vectors are queries, and blue and dummy vectors are keys.
+Let \(e_j\) be the \(j\)-th unit vector in \(q\) dimensions.
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Vector & First \(q\) coordinates & Last coordinate\\
+\midrule
+Red query & \(+1\) for accepted messages, \(-1\) otherwise & \(1\)\\
+Blue key, value \(1\) & \(e_j\) for Bob's actual message \(j\) & \(0\)\\
+Dummy key, value \(0\) & Zero vector & \(3/4\)\\
+\bottomrule
+\end{tabular}
+\end{center}
+Alice can enumerate every message for a red vector without seeing
+any blue vector. Bob computes his own message independently of the
+red input. Constructing Alice's maps for all red vectors takes
+\(O(N\,\polylog N)\) time \emph{per fixed proof}. The same bound
+suffices for the blue list. The total cost below includes the factor
+\(2^{p_0}\) for proof enumeration.
+
+Concatenate the blocks. The denominator in the score is the entire
+dimension \(d=(q+1)R_0\), including the last coordinate of each block.
+Thus
+\[
+ s_{\rm real}=\frac{2f-1}{q+1},\qquad
+ s_{\rm dummy}=\frac{3}{4(q+1)},\qquad
+ C_*s_{\rm real}=8(2f-1),\qquad C_*s_{\rm dummy}=6.
+\]
+A perfect witness has exponent \(8\). On simultaneous soundness every
+intersecting pair has exponent at most \(4\). All coordinates are
+legal dyadics.
+
+\subsection{Grouping and the decision gap}\label{sec:groups}
+
+Divide the blue list into groups of \(s=\lceil N^\lambda\rceil\)
+vectors. Fill the final group by repeating vectors from that group.
+For each group and proof, build a table of these \(s\) real keys and
+\(s\) dummy keys, so \(n=2s\). Since \(\lambda\) is fixed and positive,
+\(d=O_{k,\delta,c}(\log n)\le\lceil\log_2 n\rceil^2\) eventually.
+Test every red query against each such table.
+
+In a YES instance there is a group, proof and query with at least one
+perfect witness. All real values are \(1\), so its answer satisfies
+\[
+ F(x)\ge\frac{n^8}{n^8+s n^6}=\frac{2n}{2n+1}.
+\]
+In a NO instance, simultaneous soundness bounds every answer by
+\[
+ F(x)\le\frac{s n^4}{s n^4+s n^6}=\frac{1}{1+n^2}.
+\]
+Both bounds leave a gap greater than \(1/10\) from \(1/2\).
+We accept if at least one amplified estimate exceeds \(1/2\).
+
+\subsection{Amplifying estimates and counting all proofs}\label{sec:amplify}
+
+Condition on the public tests, which fix all tables and queries. For
+each group and proof build an odd number of independent copies,
+\(r=90\lceil\log_2 N\rceil+1\ge90\ln N\), and use fresh query coins.
+For a fixed query, each estimate is within \(1/10\) of \(F(x)\) with
+probability at least \(2/3\). A median outside that interval requires
+at least half the copies to err. By Hoeffding,
+\[
+ \Pr\!\left[\left|\med_{1\le j\le r}\widehat F_j(x)-F(x)\right|
+                >1/10\right]
+ \le e^{-r/18}\le N^{-5}.
+\]
+This bound concerns the \emph{median estimate} for every query.
+It implies a correct threshold decision only for answers separated
+from \(1/2\) by more than the tolerance. For example, on a YES input a
+different proof may give \(f=7/8\) for every real key. The real and
+dummy exponents then both equal \(6\), and \(F(x)=1/2\). Either
+decision is harmless. In a NO instance every decision is separated
+on simultaneous soundness. In a YES instance the OR needs only the
+one separated witness.
+
+If a query makes writes, log them and undo them in reverse order before
+the next query. Each copy then has its first-query marginal on each
+fixed input. Dependence across queries sharing a build causes no
+problem. A union bound over at most \(N^{2+\eta/4}\) estimates costs
+at most \(N^{2+\eta/4}N^{-5}\) in addition to the public-test error.
+If a public test samples a coordinate from a nonbinary range, cap the
+integer routine of Section~\ref{sec:coins} at \(20\lceil\log_2 N\rceil\)
+attempts per call. This adds \(o(1)\) failure probability.
+
+\begin{proof}[Completion of the proof of Theorem~\ref{thm:lower}]
+All words in the reduction use \(O(\log N)\) bits.
+The maps, copying, amplification and rollback fit the following time
+bound, where the suppressed factors are polylogarithmic in \(N\).
+\[
+ \begin{aligned}
+ \Oh\!\left(N^{\eta/4}\frac{N}{s}
+         (s^k+N s^{1-\delta})\right)
+ &=\Oh\!\left(N^{\eta/4}
+         \bigl(N^{1+\lambda(k-1)}+N^{2-\eta}\bigr)\right)\\
+ &=\Oh\!\left(N^{2-3\eta/4}\right).
+ \end{aligned}
+\]
+Indeed \(1+\lambda(k-1)\le3/2\), \(\eta\le1/4\), and the map cost
+\(\Oh(N^{1+\eta/4})\) is covered by the build term. Absorbing
+logarithms gives \(O(N^{2-\gamma})\) with error below \(1/3\) for
+large \(N\). Direct search handles the remaining finite range.
+This contradicts randomized LDOV for the chosen \(c\).
+\end{proof}
+
+If \(G(n)\to\infty\), the same fixed \(C_*\) belongs to
+\([1,G(n)]\) at every sufficiently large grouped size \(n\).
+Monotonicity is unnecessary and the reduction never evaluates \(G\).
+The argument rules out a common saving with fixed polynomial
+preprocessing. The optimal saving as a function of a given \(C\) for
+general word-RAM indices remains open.
+
+\section{Bounded factors and logit spread}\label{sec:spread}
+
+For a logit matrix, the \emph{spread} is the maximum over rows of the
+difference between the largest and smallest entries in that row.
+Our factor promise implies spread at most \(2C\ln n\).
+Li~\cite[Definition 2.2 and Theorem A]{li} studies a static batch of
+\(n\) queries with spread at most \(\kappa\ln n\). The stated exponent
+at constant precision is \(1+\min\{\kappa,1\}\) under LDOV in the
+dimension range \(\omega(\log n)\) through \(n^{o(1)}\).
+There is overlap with the bounded-factor setting. For spread
+\((1+\theta)\ln n\), the normalized instances in
+\cite[Theorem 3.3 and Remark B.1]{li} allow
+\(B^2=O_{\gamma,\theta,\eps}(\ln n)\). The implied constant can depend
+on the saving \(\gamma\) being ruled out. The query exponent in
+Theorem~\ref{thm:upper} depends on that very constant.
+
+\begin{proposition}[Separation up to row shifts]\label{prop:spread}
+There are \(n\)-by-\(n\) logits of spread at most \(\ln n\) whose
+softmax rows require \(B^2/\ln n=\Omega(\sqrt{\log n})\) in any
+representation by \(QK^\top/d'\) with entries bounded by \(B\), in
+any factor dimension \(d'\).
+\end{proposition}
+
+\begin{proof}
+Let \(h\) be the largest power of two at most \(L\), and take a
+Sylvester Hadamard matrix \(D\) of order \(h\), with \(D^\top D=hI\).
+Set \(a=\lfloor(\ln n)/2\rfloor\). Use the block \(aD\) and repeat
+rows and columns to reach size \(n\). Identity queries and the columns
+of \(aD\) as keys realize the block by ordinary dot products in
+dimension \(h\). Its spread is at most \(2a\le\ln n\).
+
+Equal softmax rows have equal probability ratios and hence equal
+logit differences. Restrict both factors to the indicated \(h\) rows
+and columns. Right multiplication by \(P=I-\ind\ind^\top/h\) removes
+all row shifts. Since \((DP)^\top DP=hP\), the nonzero singular
+values of \(DP\) are \(\sqrt h\) with multiplicity \(h-1\).
+The nuclear norm bound by the product of Frobenius norms gives
+\[
+ a(h-1)\sqrt h
+ =\|aDP\|_*=\|QK^\top P/d'\|_*
+ \le\frac{\|Q\|_F\|PK\|_F}{d'}\le hB^2 .
+\]
+Now \(h\ge L/2\) and \(a=\Theta(\ln n)\), giving the claim.
+\end{proof}
+
+The example separates two input promises. It makes no claim of
+computational hardness for this particular matrix.
+
+\paragraph{Dimension in gap embeddings.}
+Li's constraint on vector-by-vector gap embeddings with \(2^p\) copies,
+source dimension \(D\), scale \(\sigma_0\) and gap \(\Delta_0\) is
+\(\Gamma^2\log(2+\Gamma)=\Omega(D/(p+1))\), where
+\(\Gamma=\sigma_0/\Delta_0\)~\cite[Theorem 5.6]{li}.
+In Section~\ref{sec:parameters}, \(D=\lceil c\log_2 N\rceil\) and
+the padded proof length \(p=p_0=\Theta(\eta\log N)\) makes
+\(D/(p+1)=O(c/\eta)\). The gap between the real witness and the
+soundness bound is \(4\ln n\) at scale \(C_*\ln n\).
+Their ratio can depend on the protocol alphabet. The higher-dimensional
+case \(D=(\log n)^{1+\Omega(1)}\) with polynomially many copies in
+\cite[Corollary 5.7]{li} has a growing right-hand side.
+This distinction concerns the embedding. The reduction here uses
+only the logarithmic-dimensional protocol and randomized LDOV.
+
+\section{An unconditional bound for ordered records}\label{sec:records}
+
+The conditional converse leaves open the size of the best saving at
+fixed \(C\). For a restricted class of indices we can quantify it.
+The argument uses the tradeoff curve of Andoni, Laarhoven, Razenshteyn
+and Waingarten~\cite[Definition 1.5 and Theorems 1.6 and 6.4]{andoni}.
+Their list-of-points model chooses lists from a query and charges
+complete scans. With Hamming approximation parameter \(1/(1-\rho)\)
+the same curve arises below. We give the argument for a scalar output
+when each probe can depend on the results of a partial scan.
+
+\subsection{Access model}
+
+Fix random coins independent of the instance. Each row emits records
+at positions in an ordered universe of \(w=\polylog n\) bits. Both
+positions and contents are functions only of the row's index, key,
+value and the coins. The coins may be shared. Include the index and a
+local serial number in each position to break ties. For every input
+and coin choice the total number of records is at most
+\(n^{1+\sigma+o(1)}\), where \(\sigma\ge0\) is fixed.
+
+A query can read a row by index, or ask for the first or last record
+in any interval. An interval probe returns the record and its full
+source row, or reports that the interval is empty. The query can
+adapt its probes and stop early. Computation between probes is free,
+and all data access is through these probes. The model supplies no
+additional counts, ranks, aggregate summaries or learned partitions.
+
+A static hash table can encode the table number, bucket and row index
+in its ordered positions. Repeated successor requests implement
+a partial bucket scan, charging empty lookups as well. In particular
+the initial build of Section~\ref{sec:report} admits this representation.
+Its pilot and proposal draws use direct row reads. It suffices to
+study a single query on a static build for the lower bound.
+
+\begin{theorem}[Ordered records]\label{thm:records}
+Fix \(C>1\). Suppose that on every input a randomized algorithm in
+this model uses at most \(Q=n^{\tau+o(1)}\) probes and estimates
+\(F(x)\) to additive error \(1/10\) with probability at least \(2/3\).
+Writing \(z_+=\max\{z,0\}\), one has
+\begin{equation}\label{eq:recordbound}
+ \tau\ge\left(\sqrt{1-C^{-2}}-\frac{\sqrt{\sigma}}{C}\right)_+^2 .
+\end{equation}
+\end{theorem}
+
+For \(n^{1+o(1)}\) records the bound is \(\tau\ge1-1/C^2\).
+Together with Theorem~\ref{thm:upper}, this places the best saving
+between \(1/(16C^2)\) and \(1/C^2\) for integer \(C>1\) in this model.
+
+\subsection{A planted row forces a change in replies}
+
+Take \(d=L^2\) and fix \(1/C<\rho<1\). In a reference table choose
+all keys independently and uniformly in \(\bits^d\) and all values
+as independent fair signs. Let \(X\) be an independent uniform sign
+query. Make a second table by replacing an independent uniform index
+\(J\) with a key \(Y\) obtained from \(X\) by flipping each sign
+independently with probability \((1-\rho)/2\). Give it an independent
+fair value \(V\). Use the same algorithm coins on both tables.
+
+Choose a fixed \(\eps>0\) with \(C(\rho-2\eps)>1\).
+Except with probability at most \(n\exp(-d\eps^2/2)=o(1)\) by
+Hoeffding, the planted score is at least \(\rho-\eps\) and every other
+score is at most \(\eps\). The ratio of all other weights to the
+planted weight is at most \(n^{1-C(\rho-2\eps)}=o(1)\). The true
+answer is then within \(o(1)\) of \(V\). The sign of the planted
+estimate predicts \(V\) with probability at least \(2/3-o(1)\),
+whereas the reference prediction is independent of \(V\).
+Identical replies force identical predictions with the shared coins.
+Thus the two transcripts must differ with probability at least
+\(1/6-o(1)\).
+
+\subsection{Intervals retained by the reference trace}\label{sec:retain}
+
+Condition on the preprocessing and query coins. For each node \(I\)
+in the binary interval tree over the universe, let
+\[
+ b_I=\Pr_{J,Y_0,V_0}[(J,Y_0,V_0)\text{ emits a record in }I],
+\]
+where \(J,Y_0,V_0\) are independent and uniform on the indices,
+sign vectors and signs, respectively. Count each source index only
+once per node. The number of distinct reference indices in \(I\) is a
+sum of independent, possibly different Bernoulli variables of total
+mean \(nb_I\). Each record contributes to at most \(w+1\) nodes,
+including its leaf, so
+\[
+ \sum_I b_I\le (w+1)n^{\sigma+o(1)} .
+\]
+Put \(B_0=32(w+L+1)\). If a node has mean \(\mu>B_0\), the
+multiplicative Chernoff bound gives probability at most \(e^{-\mu/8}\)
+that it contains at most one distinct index. There are fewer than
+\(2^{w+1}\) nodes. With probability \(1-o(1)\) over the reference
+table, every node with at most one distinct index therefore satisfies
+\(nb_I\le B_0\).
+
+Fix such a reference table. For each query \(X\), follow its reference
+trace. For a first-record request retain the prefix of the requested
+interval through the returned position, including that position.
+For a last-record request retain the corresponding suffix. For an
+empty answer retain the whole interval. A retained interval contains
+at most one reference record. Decompose it into its maximal dyadic
+nodes. At most two nodes per level are needed, since any interior
+siblings could be merged.
+
+Let \(A_I\) be the set of queries for which one of these decompositions
+uses node \(I\), and put \(a_I=\Pr[X\in A_I]\). Then
+\begin{equation}\label{eq:retain}
+ \sum_I a_I\le(2w+2)Q,\qquad
+ a_I>0\ \Longrightarrow\ b_I\le B_0/n .
+\end{equation}
+The construction uses only the reference table and the query, even
+when the choice of every interval depends on earlier replies.
+
+Until the first changed reply, the two runs make the same requests.
+Such a change requires that the reference run reads or returns the
+old index \(J\), or that a new record enters a retained interval.
+Removing or inserting a record beyond the endpoint of the retained
+part cannot affect that reply. The first event costs at most \(Q/n\)
+because \(J\) is independent of the reference trace. For the second
+event define
+\[
+ f_I(y)=\Pr_{J,V}[(J,y,V)\text{ emits a record in }I].
+\]
+Here we average over \(J,V\) without conditioning on missing the old
+index. We have \(0\le f_I\le1\) and \(\E f_I(Y_0)=b_I\).
+
+\subsection{Bounding the chance of an insertion}\label{sec:noise}
+
+\begin{proof}[Completion of the proof of Theorem~\ref{thm:records}]
+Fix \(q>1\) and \(p=1+(q-1)\rho^2\). Define the noise operator
+\(T_\rho f(x)=\E[f(Y)\mid X=x]\).
+The Bonami--Beckner inequality on the cube gives
+\(\|T_\rho f\|_q\le\|f\|_p\)~\cite[Chapter 9 and Section 10.1]{odonnell}.
+By H\"older's inequality,
+\[
+ \begin{aligned}
+ \Pr[X\in A_I,\ (J,Y,V)\text{ emits in }I]
+ &=\E[\ind_{A_I}(X)T_\rho f_I(X)]\\
+ &\le a_I^{1-1/q}\|f_I\|_p
+ \le a_I^{1-1/q} b_I^{1/p}.
+ \end{aligned}
+\]
+Sum over \(I\). Extract \(b_I^{1/p-1/q}\) using~\eqref{eq:retain}
+and apply H\"older again to the remaining factors
+\(a_I^{1-1/q}b_I^{1/q}\). Average back over the reference table
+and coins, absorbing the exceptional tables in \(o(1)\). We obtain
+\[
+ \frac16-o(1)\le\frac Qn+
+ \left(\frac{B_0}{n}\right)^{1/p-1/q}
+ \bigl((2w+2)Q\bigr)^{1-1/q}
+ \bigl((w+1)n^{\sigma+o(1)}\bigr)^{1/q}.
+\]
+For \(\tau\ge1\) the conclusion holds immediately. Otherwise \(Q/n=o(1)\),
+and the exponent in the second term must be nonnegative. Hence
+\[
+ -\frac1p+\frac1q+\tau\left(1-\frac1q\right)+\frac{\sigma}q\ge0,
+ \qquad
+ \tau\ge\frac{1-\rho^2}{1+t\rho^2}-\frac{\sigma}{t}
+ \quad(t=q-1>0).
+\]
+For completeness, put \(a=\sqrt{1-\rho^2}\), \(z=\rho\sqrt\sigma\)
+and \(u=t\rho^2\). The expression to maximize is
+\(a^2/(1+u)-z^2/u\). For \(0<z<a\) the maximum is
+\((a-z)^2\) at \(u=z/(a-z)\). For \(z=0\) take \(u\downarrow0\),
+and for \(z\ge a\) take \(u\to\infty\). We have proved
+\[
+ \tau\ge \bigl(\sqrt{1-\rho^2}-\rho\sqrt\sigma\bigr)_+^2
+\]
+whenever the planting forces a constant probability of a different
+transcript. Letting \(\rho\downarrow1/C\) gives~\eqref{eq:recordbound}.
+\end{proof}
+
+The access restriction enters at the first changed reply. A free
+count can change through an insertion outside a retained prefix.
+Changing one row can also alter a global sketch or a partition
+learned from all rows. The proof gives no corresponding exponent
+bound for those representations.
+
+\section{Approximate top lists}\label{sec:lists}
+
+For the actual logits \(\ell_i=C(\ln n)s_i\), consider returning a
+nonempty proper set \(S\subset[n]\) of distinct indices with
+\begin{equation}\label{eq:list}
+ \max_{j\notin S}\ell_j-\min_{i\in S}\ell_i\le g(n).
+\end{equation}
+The normalized score slack is \(g(n)/(C\ln n)\). A constant additive
+logit tolerance therefore requires vanishing score slack. For example,
+a list of \(\lceil\sqrt n\rceil\) indices with constant logit slack
+must retrieve an isolated best key even in some instances where that
+key contributes negligible softmax mass.
+
+\subsection{Vanishing normalized slack}
+
+\begin{theorem}\label{thm:vanish}
+Fix \(C\ge1\) and let \(g(n)=o(\ln n)\). Require success probability
+at least \(2/3\) on every input for~\eqref{eq:list}.
+\begin{enumerate}
+\item Under randomized LDOV, no word-RAM structure with a fixed
+polynomial build bound has total query time \(O(n^{1-\delta})\)
+for any fixed \(\delta>0\), including access to all returned indices.
+\item In the ordered-record model, for any fixed polynomial record
+budget and lists of size \(o(n)\), the probe exponent satisfies
+\(\tau\ge1\), even if writing the list is free.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For the first part, use the same proof strings, tests and groups as
+in Section~\ref{sec:lower} for the proposed runtime exponents. Keep
+the given \(C\), remove all dummy keys and take \(n=s\).
+Keep the full dimension \((q+1)R_0\). A perfect witness has score
+\(1/(q+1)\). On simultaneous soundness all NO scores are at most
+\(1/(2(q+1))\).
+
+Test whether any returned score is greater than \(3/(4(q+1))\).
+A valid list containing the witness passes. If it omits the witness,
+every returned score is at least
+\[
+ \frac1{q+1}-\frac{g(n)}{C\ln n}>\frac3{4(q+1)}
+\]
+eventually. The list is nonempty, so the test still passes. In a NO
+instance no index can pass on simultaneous soundness. Testing a list
+uses exact rational scores with polylogarithmic work per index.
+Take majority votes over independent copies for each such test and
+then the OR. It suffices to amplify the witness test on YES inputs
+and all tests on NO inputs. The grouping, rollback and runtime
+calculation of Section~\ref{sec:amplify} give the same contradiction.
+
+For the second part, use the planting experiment of
+Section~\ref{sec:records} with any fixed \(0<\rho<1\) and
+\(\eps=\rho/4\). With probability \(1-o(1)\) the planted logit
+exceeds every other logit by at least \((C\rho/2)\ln n\).
+A valid list must then contain \(J\). Independently of whether the
+reference list is valid, it contains the uniform \(J\) with
+probability \(o(1)\) by its size. Thus the two transcripts differ
+with constant probability. Sections~\ref{sec:retain}
+and~\ref{sec:noise} give
+\(\tau\ge(\sqrt{1-\rho^2}-\rho\sqrt\sigma)_+^2\).
+Let \(\rho\downarrow0\).
+\end{proof}
+
+This separation holds even at \(C=1\). The top-list guarantees of
+\cite[Definition 3.1 and Theorem 3.6]{mussmann} and the
+gap-dependent exponent in~\cite[Definition 25 and Remark 27]{haris}
+should therefore be interpreted at the scale of the inner products
+used there. Our sampler can leave a row in the residual distribution
+when its logit is as much as \((3/4)\ln n\) above the pilot logit.
+
+\subsection{A fixed positive normalized slack}
+
+\begin{theorem}\label{thm:grid}
+Fix rational \(0<\xi<1\). For any requested \(1\le k<n\), the cube
+index supports a list of \(k\) indices satisfying~\eqref{eq:list}
+with \(g(n)=\xi C\ln n\) in worst-case time
+\[
+ (k+n^{1-\xi^2/200})\,\polylog n .
+\]
+Construction, space and replacement bounds are as in
+Theorem~\ref{thm:upper}. For any fixed \(A>0\) all lists in an
+oblivious stream of at most \(n^A\) operations are correct with
+probability at least \(1-n^{-3}\).
+\end{theorem}
+
+\begin{proof}
+Let \(J_0=\lceil4/\xi\rceil\), \(h=2/J_0\), and visit the grid
+\(t=1,1-h,\ldots,-1\) in decreasing order. At each level use
+\eqref{eq:match} with match threshold \(1/2+h/8\). Set
+\(M_h=2^{L-\lfloor Lh^2/32\rfloor}\). A row of score at most
+\(t\) has match mean at most \(1/2\). A score above \(t+h\)
+has match mean above \(1/2+h/4\). The two error probabilities are
+bounded by \(e^{-Lh^2/32}\). As in~\eqref{eq:ball}, at most \(M_h\)
+addresses are probed. The expected number of far rows in a complete
+traversal is at most \(M_h\), and a fixed required row misses with
+probability at most \(1/16\) for large \(n\).
+
+Read at most \(16M_h+k\) rows per table. At level \(t\) let \(B_t\)
+be the union of the visited indices with exact score greater than
+\(t\), removing duplicates. The needed coverage property is
+\begin{equation}\label{eq:cover}
+ |B_t|<k\quad\Longrightarrow\quad
+ \{i:s_i>t+h\}\subseteq B_t .
+\end{equation}
+For a fixed required index, a table probes its address and has at
+most \(16M_h\) far rows in the complete traversal except with
+probability at most \(1/8\), by the miss bound and Markov's inequality.
+In such a table either the index is read or the cap has already
+delivered at least \(k\) distinct indices of score greater than \(t\).
+The latter conclusion uses disjoint lists within a table.
+Independence across the \(m\) tables and a union bound over indices
+and levels give~\eqref{eq:cover} except with probability at most
+\((J_0+1)n8^{-m}\). One may expose all levels in advance, so no
+independence between levels is needed.
+
+Stop at the first \(t\) for which \(|B_t|\ge k\). Since \(B_1\) is
+empty, a previous level exists. Choose the \(k\) highest scores in
+\(B_{t+h}\cup B_t\), breaking ties by index. The selected minimum
+is above \(t\), and every omitted member of the union scores at
+most that minimum. By~\eqref{eq:cover} at the \emph{previous} level,
+every index outside the union scores at most \(t+2h\). The normalized
+gap is at most \(2h\le\xi\).
+
+If the grid ends with \(|B_{-1}|<k\), keep that set and fill it
+to size \(k\) by visiting the first \(k\) original indices.
+Every omitted score is at most \(-1+h\), including the case when
+all scores are equal to \(-1\). This gives gap at most \(h\).
+
+Finally \(h\ge2\xi/5\), so \(h^2/32\ge\xi^2/200\). There are
+constantly many levels. Sorting, removal of duplicates and capped
+integer sampling fit the claimed bound. On coin failure return a
+fixed set of \(k\) indices. Direct selection handles the bounded
+initial range. Add the coin exhaustion bounds of Section~\ref{sec:coins}
+and sum over the fixed stream. This gives the stated failure
+probability.
+\end{proof}
+
+The list itself can reveal information about the index seeds, so the
+proof uses an oblivious stream. For \(k=o(n)\) the corresponding
+ordered-record lower bound is
+\[
+ \tau\ge\bigl(\sqrt{1-\xi^2}-\xi\sqrt\sigma\bigr)_+^2 .
+\]
+Indeed, take \(\rho>\xi\) and choose \(\eps>0\) with
+\(\rho-2\eps>\xi\). The planted index must again appear in every
+valid list with high probability. Apply the same transcript argument
+and let \(\rho\downarrow\xi\). For near-linear storage this gives
+\(1-\xi^2\), matching the order of the saving for small fixed
+\(\xi\) when the output size does not dominate.
+
+\section{Scope and open questions}\label{sec:scope}
+
+The upper bound depends on a geometric promise, a fixed precision
+format and a scalar error criterion. Within this setting the largest
+open quantitative issue is the optimal exponent for general memory.
+Can one improve the order \(1/C^2\) of the saving by using summaries
+that depend jointly on many rows? A second question concerns lists.
+For fixed normalized slack, the construction in
+Theorem~\ref{thm:grid} exposes indices chosen by the search itself.
+An adaptive guarantee comparable to Theorem~\ref{thm:upper} would
+require controlling the information in those choices.
+
+\paragraph{Reproducibility.}
+The \href{https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy}{companion repository}
+contains the standalone Python program \texttt{verify.py}. It uses
+integer and rational arithmetic for finite checks of the rank bounds,
+bit probabilities, Hamming balls, replacements, proposal laws and
+reduction. It also tests interval probes, lifted signs and list
+selection. The large Hamming balls are counted by binomial recurrences.
+The small table tests deliberately exercise the index below its
+asymptotic cutoff. These checks do not prove the asymptotic bounds,
+construct the imported codes or establish the LDOV hypothesis.
+
+\paragraph{Author contributions and use of AI.}
+Qian Peng and Peiwei Wu conceived the research program, formulated the algorithmic framework and proof strategy, reviewed and revised the manuscript, and take responsibility for the content of the paper. AI assistants (Antigravity and Codex) contributed to proof exploration, verification scripting, and manuscript drafting.
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{0.26em}
+
+\bibitem{alman}
+J. Alman and Z. Song.
+\href{https://papers.neurips.cc/paper_files/paper/2023/hash/c72861451d6fa9dfa64831102b9bb71a-Abstract-Conference.html}{Fast attention requires bounded entries}.
+In \emph{Advances in Neural Information Processing Systems 36}, 2023.
+
+\bibitem{andoni}
+A. Andoni, T. Laarhoven, I. Razenshteyn, and E. Waingarten.
+\href{https://doi.org/10.1137/1.9781611974782.4}{Optimal hashing-based time-space trade-offs for approximate near neighbors}.
+In \emph{SODA}, pp.~47--66, 2017.
+\href{https://arxiv.org/abs/1608.03580}{arXiv:1608.03580}.
+
+\bibitem{chen}
+L. Chen and R. Williams.
+\href{https://doi.org/10.1137/1.9781611975482.2}{An equivalence class for Orthogonal Vectors}.
+In \emph{SODA}, pp.~\mbox{21--40}, 2019.
+\href{https://arxiv.org/abs/1811.12017}{arXiv:1811.12017}.
+
+\bibitem{haris}
+Haris.
+\href{https://arxiv.org/abs/2411.04013}{arXiv:2411.04013}, 2024.
+See Appendix C on concentric locality-sensitive hashing,
+Definition 25, Theorem 26, Remark 27 and Theorem 28.
+
+\bibitem{deann}
+M. Karppa, M. Aum\"uller, and R. Pagh.
+\href{https://proceedings.mlr.press/v151/karppa22a.html}{DEANN: Speeding up kernel-density estimation using approximate nearest neighbor search}.
+In \emph{AISTATS}, PMLR 151, 2022.
+
+\bibitem{li}
+X. Li.
+\href{https://hexagonmath.org/2611.00132v1}{Fast attention after SETH: The exact exponent and the hypotheses behind it}.
+Hexagon preprint 2611.00132v1, 2026.
+
+\bibitem{lv}
+Q. Lv, W. Josephson, Z. Wang, M. Charikar, and K. Li.
+\href{https://www.vldb.org/conf/2007/papers/research/p950-lv.pdf}{Multi-probe LSH: Efficient indexing for high-dimensional similarity search}.
+In \emph{VLDB}, pp.~950--961, 2007.
+
+\bibitem{mussmann}
+S. Mussmann, D. Levy, and S. Ermon.
+Fast amortized inference and learning in log-linear models with randomly
+perturbed nearest neighbor search.
+\href{https://arxiv.org/abs/1707.03372}{arXiv:1707.03372}, 2017.
+
+\bibitem{neyshabur}
+B. Neyshabur and N. Srebro.
+\href{https://proceedings.mlr.press/v37/neyshabur15.html}{On symmetric and asymmetric LSHs for inner product search}.
+In \emph{ICML}, PMLR 37, pp.~1926--1934, 2015.
+
+\bibitem{odonnell}
+R. O'Donnell.
+\emph{Analysis of Boolean Functions}.
+Cambridge University Press, 2014.
+Revised edition, \href{https://arxiv.org/abs/2105.10386}{arXiv:2105.10386}, 2021.
+
+\bibitem{rubinstein}
+A. Rubinstein.
+\href{https://doi.org/10.1145/3188745.3188916}{Hardness of approximate nearest neighbor search}.
+In \emph{STOC}, pp.~1260--1268, 2018.
+\href{https://arxiv.org/abs/1803.00904}{arXiv:1803.00904}.
+
+\bibitem{dynamic}
+J. van den Brand, Z. Song, and T. Zhou.
+Algorithm and hardness for dynamic attention maintenance in large
+language models.
+\href{https://arxiv.org/abs/2304.02207}{arXiv:2304.02207}, 2023.
+
+\end{thebibliography}
+\end{document}
