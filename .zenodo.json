@@ -3,7 +3,7 @@
   "upload_type": "publication",
   "publication_type": "preprint",
   "publication_date": "2026-12-28",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "creators": [
     {
       "name": "Peng, Qian",
@@ -21,21 +21,23 @@
       "orcid": "0009-0009-2486-2485"
     }
   ],
-  "description": "This preprint studies scalar softmax attention under whole-row replacements and fresh queries. For each fixed temperature coefficient, a randomized index supports near-linear construction and space, polylogarithmic replacement time and truly sublinear worst-case queries. The sampler supports queries chosen from previous answers. Under the randomized low-dimensional Orthogonal Vectors hypothesis, no common positive query saving with fixed polynomial construction works for all coefficients in an envelope tending to infinity. An unconditional lower bound applies to independently stored records with adaptive interval probes. The release includes the LaTeX source and a standalone Python program for exact finite checks.",
+  "description": "For a table of keys and scalar values with whole-row replacements, a randomized data structure samples from the full softmax distribution for fresh queries in polylogarithmic dimension. The logits are a fixed coefficient C times the natural logarithm of the table size n times a normalized inner product. Construction and space are near-linear, replacements take polylogarithmic time, and dynamic centering gives worst-case query exponent 2C/(3√3) for C between one and √3, and 1 − 1/C² for larger fixed rational C. When the weights sum to at least n and C is at least the square root of three, the exponent 1 − 1/C² is optimal for near-linear ordered records encoded separately by row. The sampler controls the joint distribution of a polynomial adaptive interaction. The randomized low-dimensional Orthogonal Vectors hypothesis rules out a common positive saving for all fixed integer coefficients at any fixed polynomial preprocessing exponent. A related index supports adaptive approximate top lists, with search exponent 1 − ξ² for fixed rational normalized score slack ξ between zero and one.",
   "keywords": [
     "softmax attention",
     "dynamic data structures",
     "rejection sampling",
     "orthogonal vectors",
-    "locality-sensitive hashing"
+    "locality-sensitive filtering"
   ],
   "language": "eng",
   "related_identifiers": [
     {
       "identifier": "https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy",
-      "scheme": "url",
       "relation": "isSupplementedBy",
-      "resource_type": "software"
+      "resource_type": "software",
+      "scheme": "url"
     }
-  ]
+  ],
+  "access_right": "open",
+  "license": "cc-by-4.0"
 }

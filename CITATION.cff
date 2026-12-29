@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "Please cite the accompanying preprint when using these materials."
-type: dataset
+type: software
 title: "A Fixed-Temperature Dichotomy for Dynamic Softmax Attention"
 authors:
   - given-names: "Qian"
@@ -10,14 +10,17 @@ authors:
   - given-names: "Peiwei"
     family-names: "Wu"
     orcid: "https://orcid.org/0009-0008-3096-1669"
-version: "1.0.0"
+version: "1.1.0"
 date-released: "2026-12-28"
 repository-code: "https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy"
 url: "https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy"
 abstract: >-
   Preprint, LaTeX source and exact finite checks for a dynamic data structure
   that estimates scalar softmax attention with whole-row replacements.
-  The query exponent depends on the fixed temperature coefficient.
+  Centering the keys gives a worst-case query exponent of 1 - 1/C^2 for
+  fixed rational coefficients C at least the square root of three.
+  Under a lower bound on the normalizer, matching exponents hold for
+  near-linear ordered records at coefficients at least the square root of three.
   A converse for envelopes tending to infinity assumes randomized
   low-dimensional Orthogonal Vectors.
 keywords:
@@ -25,4 +28,4 @@ keywords:
   - dynamic data structures
   - rejection sampling
   - orthogonal vectors
-  - locality-sensitive hashing
+  - locality-sensitive filtering

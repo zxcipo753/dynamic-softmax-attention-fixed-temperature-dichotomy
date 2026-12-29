@@ -1,83 +1,83 @@
 # A Fixed-Temperature Dichotomy for Dynamic Softmax Attention
 
-Qian Peng and Peiwei Wu  
-Preprint v1.0.0 · December 28, 2026  
-[Repository](https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy) · [Correspondence](mailto:qianpeng@student.unimelb.edu.au)
+Qian Peng and Peiwei Wu · December 28, 2026  
+[Paper](main.pdf) · [LaTeX](main.tex) · [Repository](https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy) · [Correspondence with Qian Peng](mailto:qianpeng@student.unimelb.edu.au)  
+[Original preprint on Zenodo](https://doi.org/10.5281/zenodo.25747785)
 
-[Read the preprint](main.pdf) or [view the LaTeX source](main.tex).
+## The problem
 
-## Result and scope
+Each of $n$ rows holds a key $k_i$ and a value in $[-1,1]$. A fresh
+query $x$ gives row $i$ weight $n^{C\langle x,k_i\rangle/d}$. The
+coefficient $C$ is fixed, so the inverse temperature of the normalized
+scores grows as $C\ln n$. Both keys and queries have norm at most
+$\sqrt d$ in polylogarithmic dimension. The inputs use logarithmic-bit
+fixed-point coordinates. One update replaces a complete row.
 
-A table stores $n$ keys in $[-1,1]^d$ with scalar values in $[-1,1]$.
-For a fresh query $x$ in the same cube, row $i$ has weight
-$n^{C\langle x,k_i\rangle/d}$. The answer is the weighted mean of the values.
-The dimension satisfies $1\le d\le\lceil\log_2 n\rceil^2$, and the inputs use
-$O(\log n)$ bits of fixed-point precision.
+## Results
 
-For each fixed integer $C\ge1$, construction and space are near-linear.
-Replacing a whole row takes polylogarithmic time. A query takes
-$O(n^{1-1/(16C^2)}\,\mathrm{polylog}\,n)$ time in the worst case, including
-failure paths. For every fixed $A>0$, all answers in up to $n^A$ operations
-have additive error at most $1/10$ with probability at least $1-n^{-3}$.
-Operations may depend on previous answers while the index state, random
-coins, failures, running times and access patterns remain private.
+For a fixed rational $C\ge 1$, the index takes $n\,\mathrm{polylog}\,n$
+time and space to build and polylogarithmic time per replacement.
+With data-dependent centering the worst-case query time is
+$n^{T_+(C)+o(1)}$, where
 
-A bounded coefficient envelope admits a common positive saving.
-For envelopes tending to infinity, the randomized low-dimensional
-Orthogonal Vectors hypothesis rules out such a saving over every
-$1\le C\le G(n)$ with a fixed polynomial construction bound. This
-conclusion requires $G(n)\to\infty$. It does not cover isolated spikes
-or a problem prescribing only one coefficient at each size.
+$$
+T_+(C)=\max_{0\le g\le 1/C} Cg(1-g^2).
+$$
 
-The paper also treats Euclidean norm bounds, ordered records with adaptive
-interval probes, and approximate top lists. The quantitative lower bound
-for ordered records uses a restricted access model. The optimal exponent
-for general word-RAM structures remains open.
+For $1\le C\le\sqrt 3$ this is $2C/(3\sqrt 3)$. For $C\ge\sqrt 3$
+it is $1-1/C^2$. In particular the exponents at $C=1,2$ are about
+$0.385$ and exactly $3/4$, respectively. No lower bound on the sum of
+the weights is needed for this algorithm.
 
-## Run the finite checks
+If the weights sum to at least $n$ and $C\ge\sqrt 3$, the exponent
+$1-1/C^2$ is also optimal for near-linear collections of records
+encoded separately by row with adaptive interval probes. The search
+in that model uses a separate construction without data-dependent
+centers. The unrestricted word-RAM optimum remains open.
 
-Use Python 3.9 or later with assertions enabled. The program needs only
-the standard library. Run it from this directory.
+A query can return a batch of sampled indices or an estimate of the
+weighted mean. For any fixed $A>0$, the transcript of at most $n^A$
+operations is within $n^{-4}$ in total variation of ideal sampling.
+All estimates have absolute error at most $1/10$ with probability
+at least $1-n^{-3}$. The next operation may use previous answers.
+Seeds, internal state, failures, timing and accesses remain private.
 
-```sh
+Under randomized low-dimensional Orthogonal Vectors, no fixed
+polynomial build exponent and positive query saving work for every
+fixed integer coefficient. The paper specifies the representation
+conditions for coefficient envelopes and prescribed growing scales.
+
+For fixed rational normalized slack $0<\xi<1$, a separate dynamic
+index returns an approximate top list of length $k$ in worst-case
+time $k\,\mathrm{polylog}\,n+n^{1-\xi^2+o(1)}$ on a word RAM.
+
+## Reproduction
+
+Run the finite checks with Python 3.8 or later, using the standard
+library with assertions enabled.
+
+~~~sh
 python3 -I -B verify.py
-```
+~~~
 
-A successful run prints a final `PASS` line and exits with status 0.
-The checks use exact arithmetic and fixed seeds. They include 2,046 pilot
-tie patterns, 320 whole-row replacements, 2,592 proposal laws, 4,368
-message encodings and 1,536 median cases. The last group includes a
-$7/8$ acceptance fraction for which either threshold decision is possible
-despite an accurate estimate.
+The checks cover exact projection comparisons, address enumeration,
+padded buckets and partial scans, proposal probabilities, a two-query
+interaction, dyadic translations, delayed batch coverage, list merging, reduction gadgets, and small
+ordered-record examples. They also check arithmetic behind the
+exponents and the Hadamard factorization. The asymptotic results have
+analytic proofs. The parameter schedule has a very long initial range
+using direct scans. The program supplies no latency measurements.
 
-The program counts large Hamming balls by integer recurrences. It exercises
-the indexed search on small inputs below the theoretical switch at
-$\lceil\log_2 n\rceil=2048C^2$. The checks do not establish the asymptotic
-proofs or the hardness hypothesis. The implementation is a finite test
-suite and gives no benchmark for the asymptotic index.
+The paper contains its bibliography. With Tectonic 0.17.0 and a populated
+cache, run the following commands from this directory.
 
-## Build and check the release
-
-The source includes its bibliography. To reproduce the offline build,
-use Tectonic 0.17.0 with a populated TeX cache. Keep build products in
-a separate directory.
-
-```sh
+~~~sh
 mkdir -p ../build
-SOURCE_DATE_EPOCH=1798459200 tectonic --only-cached --untrusted --keep-logs --outdir ../build main.tex
-```
-
-To verify the distributed files on macOS, run the following command in
-this directory. On systems with GNU coreutils, use `sha256sum -c SHA256SUMS.txt`.
-
-```sh
+SOURCE_DATE_EPOCH=1798459200 tectonic --only-cached --untrusted --outdir ../build main.tex
 shasum -a 256 -c SHA256SUMS.txt
-```
+~~~
 
-The manifest covers `CITATION.cff`, `README.md`, `main.pdf`, `main.tex` and
-`verify.py`. Citation metadata is in [CITATION.cff](CITATION.cff).
-[Zenodo metadata](.zenodo.json) identifies the preprint and its repository.
-
-## Author contributions and use of AI
-
-Qian Peng and Peiwei Wu conceived the research program, formulated the algorithmic framework and proof strategy, reviewed and revised the manuscript, and take responsibility for the content of the paper. AI assistants (Antigravity and Codex) contributed to proof exploration, verification scripting, and manuscript drafting.
+The manifest covers the paper, its source, the check program, this
+file, [citation metadata](CITATION.cff) and [deposit metadata](.zenodo.json).
+The Zenodo link above identifies the original public text. The local
+paper includes stronger bounds and a different sampling construction.

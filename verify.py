@@ -1,236 +1,262 @@
 #!/usr/bin/env python3
-"""Exact finite tests for the accompanying proofs. Python 3.9+, standard library."""
-from bisect import bisect_right
+"""Finite arithmetic and combinatorial checks for the paper. Python 3.8+."""
 from collections import Counter
 from fractions import Fraction as F
-from itertools import accumulate, combinations_with_replacement, product
-from math import comb, isqrt
+from itertools import combinations_with_replacement, product
+from math import isqrt
 from random import Random
 
 if not __debug__:
-    raise SystemExit("Run without -O to enable the assertions.")
+    raise SystemExit("Run with assertions enabled.")
 
 
-def ceil_root(n, d):
-    a, b = 0, 1 << ((n.bit_length() + d - 1) // d)
-    while b - a > 1:
-        z = (a + b) // 2
-        if pow(z, d) >= n:
-            b = z
+def curve(x):
+    return ((4 - x*x) / (4 + x*x))**2
+
+
+def rates():
+    lo, hi = F(701728, 10**6), F(701729, 10**6)
+    deriv = lambda x: 16 - 32*x*x - x**4
+    assert deriv(lo) > 0 > deriv(hi)
+    assert F(42778, 10**5) < lo*curve(hi) < hi*curve(lo) < F(428, 1000)
+    assert curve(F(1, 2)) == F(225, 289)
+    for C in (F(3, 2), F(2), F(7), F(32)):
+        t = curve(1/C)
+        assert 1-t == C**-2/(1+1/(4*C*C))**2
+        for i in range(101):
+            g = F(i, 100)
+            assert min(1, C*g)*curve(g) <= t
+    for s, h in product([F(i, 25) for i in range(-25, 26)], repeat=2):
+        g = h-s
+        if 0 <= g <= 1:
+            assert (1-s*s)*(1-h*h) <= (1-g*g/4)**2
+            assert ((1-s*s)*(1-h*h) == (1-g*g/4)**2) == (h == -s)
+
+
+def sign_radical(a, b, c):
+    """True iff a+b sqrt(c) >= 0."""
+    if b >= 0:
+        return a >= 0 or a*a <= b*b*c
+    return a >= 0 and a*a >= b*b*c
+
+
+def lifted_ge(a, b, c, e, d):
+    """Compare a+b sqrt(c) with e sqrt(d), without floating point."""
+    pos = sign_radical(a, b, c)
+    if pos != (e >= 0):
+        return pos
+    t = a*a+b*b*c-e*e*d
+    return sign_radical(t, 2*a*b, c) if pos else sign_radical(-t, -2*a*b, c)
+
+
+def projection_floor(direction, x, key):
+    d = len(x)
+    a = sum(g*y for g, y in zip(direction, x))
+    b = direction[d + int(key)]
+    c = d - sum(y*y for y in x)
+    assert c >= 0
+    lo, hi = -1-sum(map(abs, direction)), 1+sum(map(abs, direction))
+    while hi-lo > 1:
+        j = (lo+hi)//2
+        if lifted_ge(a, b, c, j, d):
+            lo = j
         else:
-            a = z
-    assert pow(b - 1, d) < n <= pow(b, d)
-    return b
+            hi = j
+    return lo
+
+
+def band_tuples(blocks, target, width):
+    """Suffix sums and a search with no infeasible subtrees."""
+    remain = [{0}]
+    for block in reversed(blocks):
+        remain.append({x+y for x in block for y in remain[-1]})
+
+    def visit(path, val):
+        i = len(path)
+        if i == len(blocks):
+            yield path
+            return
+        for j, x in enumerate(blocks[i]):
+            if any(abs(val+x+z-target) <= width for z in remain[len(blocks)-i-1]):
+                yield from visit(path+(j,), val+x)
+    return list(visit((), 0))
+
+
+def filters():
+    for a, b, c, e, d in product(range(-3, 4), range(-3, 4), range(4),
+                                   range(-4, 5), range(1, 5)):
+        assert lifted_ge(a, b, c*c, e, d*d) == (a+b*c >= e*d)
+    # Exact nonsquare boundary comparisons using sqrt(2).
+    assert lifted_ge(0, -2, 2, -1, 8)
+    assert not lifted_ge(-1, -2, 2, -1, 8)
+    assert lifted_ge(1, 1, 2, 1, 5)
+    assert not lifted_ge(1, 1, 2, 1, 6)
+    rng = Random(8173)
+    dirs = list(product((-1, 1), repeat=6))
+    keys = list(product((-1, 1), repeat=4))
+    witnessed, missed = 0, 0
+    for _ in range(24):
+        gs = [rng.sample(dirs, 4) for _ in range(3)]
+        x = rng.choice(keys)
+        q = [[projection_floor(g, x, False) for g in block] for block in gs]
+        for h in (F(-1), F(-1, 2), F(0), F(1, 2), F(1)):
+            got = band_tuples(q, 3*h, 1)
+            oracle = [p for p in product(range(4), repeat=3)
+                      if abs(sum(q[i][p[i]] for i in range(3))-3*h) <= 1]
+            assert got == oracle
+        for k in keys:
+            p = [next((j for j, g in enumerate(block)
+                       if projection_floor(g, k, True) == 1), None) for block in gs]
+            # Here the norm lift vanishes, so dot/2 is already integral.
+            assert p == [next((j for j, g in enumerate(block)
+                               if sum(a*b for a, b in zip(k, g)) == 2), None) for block in gs]
+            if None in p:
+                missed += 1
+            else:
+                witnessed += 1
+    assert witnessed and missed
+    for v in (0, 1):
+        x = (0, 0)
+        g = (0, 0, -2, 3)
+        assert projection_floor(g, x, v) == (-2, 3)[v]
+    print("Score bands, integer projection tests and exponents passed.")
+
+
+def layout(ids, tags, L, H):
+    """Return the explicit padded layout, or None for a failed tag event."""
+    for ell in range(L+1):
+        cells = [[] for _ in range(1 << ell)]
+        for i in sorted(ids, key=lambda i: (tags[i], i)):
+            cells[tags[i] >> (L-ell)].append(i)
+        if len(cells[0]) <= H:
+            if max(map(len, cells)) > 4*H:
+                return None
+            slots = [i for cell in cells for i in cell+[None]*(4*H-len(cell))]
+            assert sorted(i for i in slots if i is not None) == sorted(ids)
+            if len(slots) > 16*H*len(ids):
+                return None
+            return slots
+    return None
+
+
+def clipped():
+    # Enumerate tied tags, empty prefixes, and invalid layouts on toy scales.
+    bad = good = 0
+    for tags in product(range(4), repeat=5):
+        slots = layout(list(range(5)), tags, 2, 1)
+        if slots is None:
+            bad += 1
+        else:
+            good += 1
+    assert bad and good
+    # Scores use half units. n=16 makes the weights exact for C'=1.
+    # Many overlapping visits, multiple buckets per level and partly read buckets.
+    rng = Random(651)
+    n, L, H = 16, 4, 2
+    cuts = cold = 0
+    for turn in range(60):
+        level = [rng.randrange(-2, 3) for _ in range(n)]
+        if turn == 0:
+            level = [-2]*n
+        w = [4**(a+2) for a in level]
+        total = sum(w)
+        buckets = []
+        designated = {}
+        for h, j in product(range(2, -3, -1), range(3)):
+            tags = [rng.randrange(n) for _ in range(n)]
+            cells = [[], [], []]
+            for i in range(n):
+                if (h == level[i] and j == 2) or rng.randrange(6) == 0:
+                    cells[rng.randrange(3)].append(i)
+                    if h == level[i]:
+                        designated.setdefault(i, j)
+            for ids in cells:
+                if ids:
+                    slots = layout(ids, tags, L, H)
+                    assert slots is not None and len(slots) <= 16*H*len(ids)
+                    order = [x for x in slots if x is not None]
+                    buckets.append((2*4**(h+2), h, j, order, slots))
+        charge = sum(len(ids)*min(F(1), F(u, total)) for u, _, _, ids, _ in buckets)
+        for M in (0, 1, 4, 17, int(charge)+1, 10000):
+            left, hot, remain = M, set(), []
+            for u, h, j, ids, slots in buckets:
+                hot.update(ids[:left])
+                if len(ids) > left:
+                    cuts += left > 0
+                    remain.append((u, h, j, slots))
+                left = max(0, left-len(ids))
+            labels = Counter({i: w[i] for i in hot})
+            length = sum(labels.values())
+            for u, h, j, slots in remain:
+                length += u*len(slots)
+                if charge <= M:
+                    assert u < total
+                for i in slots:
+                    if i is not None and i not in hot and level[i] == h and designated[i] == j:
+                        assert w[i] <= u
+                        labels[i] += sum(z < w[i] for z in range(u))
+                        cold += 1
+            assert [labels[i] for i in range(n)] == w
+            if charge <= M:
+                assert length <= (1+16*H*M)*total
+            # Two independent attempts and conditioning on either succeeding.
+            fail = length-total
+            assert all(F(labels[i]*(length+fail), length*length-fail*fail) == F(w[i], total)
+                       for i in range(n))
+    assert cold and cuts
+    print("Tagged buckets, partial scans and clipped proposal laws passed.")
+
+
+def selection():
+    # Only designated visits must survive. Insert arbitrary earlier qualifying
+    # visits as well. Enumerate all deletions and all output lengths.
+    rng = Random(63373)
+    for scores in combinations_with_replacement(range(-3, 4), 4):
+        levels = [2*((x+1)//2) for x in scores]
+        hits = [(h, i) for i, h in enumerate(levels)]
+        hits += [(rng.randrange(-2, 3)*2, rng.randrange(4)) for _ in range(13)]
+        rng.shuffle(hits)
+        hits.sort(key=lambda p: -p[0])
+        for active in product([False, True], repeat=4):
+            order = []
+            for h, i in hits:
+                if active[i] and scores[i] >= h-2 and i not in order:
+                    order.append(i)
+            assert len(order) == sum(active)
+            for k in range(1, len(order)):
+                assert max(scores[i] for i in order[k:]) <= min(scores[i] for i in order[:k])+2
+    # All replacement sequences on four rows crossing one epoch boundary.
+    n = 4
+    for seq in product(range(n), repeat=n+1):
+        table = {i: (i, 0) for i in range(n)}
+        start, build, blocks = set(table.values()), {}, {}
+        for time, i in enumerate(seq, 1):
+            t = (time-1) % n + 1
+            old = table[i]
+            table[i] = (i, time)
+            start.discard(old)
+            for block in blocks.values():
+                block.discard(old)
+            for size in (1, 2, 4):
+                end = (t-1)//size*size + size
+                blocks.setdefault((end-size, end), set()).add(table[i])
+            if i in build:
+                build[i] = table[i]
+            build[t-1] = table[t-1]
+            rows, right = list(start), t
+            while right:
+                left = right-(right & -right)
+                rows += list(blocks[left, right])
+                right = left
+            assert sorted(rows) == sorted(table.values())
+            if t == n:
+                assert build == table
+                start, build, blocks = set(build.values()), {}, {}
+    print("Descending lists, arbitrary deletions and epoch transitions passed.")
 
 
 def score(x, key):
     return F(sum(a * b for a, b in zip(x, key)), len(x))
-
-
-def pilot_and_bits():
-    # All tie patterns in sorted order. Counts include every ordered pilot.
-    patterns = 0
-    for n in range(2, 12):
-        draws = ceil_root(n, 8)
-        k = ceil_root(pow(n, 13), 16)
-        u = ceil_root(pow(n, 15) + 1, 16) - 1
-        for breaks in product((0, 1), repeat=n - 1):
-            before = bad_lo = bad_hi = mass = 0
-            for rank, last in enumerate(breaks + (1,), 1):
-                if not last:
-                    continue
-                count = pow(n - before, draws) - pow(n - rank, draws)
-                mass += count
-                if rank < k:
-                    bad_lo += count
-                if before > u:
-                    bad_hi += count
-                before = rank
-            assert mass == pow(n, draws)
-            assert bad_lo <= pow(n, draws) - pow(n - k + 1, draws)
-            assert bad_hi <= pow(n - u - 1, draws)
-            patterns += 1
-    # A rational threshold, including negative non-dyadics. The key sign
-    # on the second branch is always +1. Enumerate actual rounding seeds.
-    grid = [F(i, 2) for i in range(-2, 3)]
-    law = {}
-    for a, b in product(grid, repeat=2):
-        law[a, b] = F(sum((i < 2*(1+a)) == (j < 2*(1+b))
-                          for i, j in product(range(4), repeat=2)), 16)
-    vectors = list(product(grid, repeat=2))
-    cases = 0
-    for x, key in product(vectors, repeat=2):
-        s = score(x, key)
-        for j in range(-3, 4):
-            t = F(j, 3)
-            p = sum(law[a, b] for a, b in zip(x, key))/4 + (1-t)/4
-            assert p == F(1, 2) + (s-t)/4
-            cases += 1
-    for m in range(1, 12):
-        assert sum(comb(2*m+1, j)*pow(7, 2*m+1-j)
-                   for j in range(m+1, 2*m+2)) * pow(2, m) <= pow(8, 2*m+1)
-    print("pilot tie patterns", patterns, "| bit identities", cases)
-
-
-def radius(L, C):
-    return (L * (16*C - 5)) // (32*C)
-
-
-def masks(L, r, lo=0, mask=0):
-    yield mask
-    if r > 0:
-        for j in range(lo, L):
-            yield from masks(L, r-1, j+1, mask ^ (1 << j))
-
-
-def binomial(L, cutoff, p):
-    """Return (upper-tail integer numerator, common denominator)."""
-    a, b = p.numerator, p.denominator - p.numerator
-    w, total, upper = pow(b, L), 0, 0
-    for j in range(L+1):
-        total += w
-        if j >= cutoff:
-            upper += w
-        if j != L:
-            w, rem = divmod(w*(L-j)*a, (j+1)*b)
-            assert rem == 0
-    assert total == pow(a+b, L)
-    return upper, total
-
-
-def enumeration():
-    # ln(2)<3/4 and exp(4)>16 by rational Taylor lower bounds.
-    assert 1 + F(3, 4) + F(9, 32) > 2 and 32*F(3, 4) < 25
-    assert 1 + 4 + 8 + F(64, 6) > 16
-    checks = 0
-    for L, C in product(range(1, 15), (1, 2, 3, 11)):
-        r = radius(L, C)
-        addr = list(masks(L, r))
-        assert len(addr) == len(set(addr)) == sum(comb(L, j) for j in range(r+1))
-        center = (pow(2, L)-1)//3
-        expected = {z for z in range(pow(2, L))
-                    if 32*C*(L-bin(z ^ center).count("1")) >= L*(16*C+5)}
-        assert expected == {center ^ mask for mask in addr}
-        checks += 1
-    for C in (1, 2):
-        L = 2048*C*C
-        n = 1 << L
-        M = 1 << (L - L//(16*C*C))
-        cut = L - radius(L, C)
-        far, den = binomial(L, cut, F(1, 2))
-        near, denom = binomial(L, cut, F(1, 2)+F(3, 16*C))
-        assert den == n and 0 < far <= M
-        assert (denom - near)*16 < denom
-        # All n identical rows: full cost is n with probability far / den.
-        # Paying for empty addresses costs far, even on an entirely empty scan.
-        assert 32*M < n and far*n <= den*M and far*16 <= den
-        assert pow(M, 16) >= pow(n, 15) and pow(M, 16*C*C) == pow(n, 16*C*C-1)
-        assert F(1, 16*C*C) > F(1, 65536*C*C)
-        print("ball L", L, "| addresses < 2^%d" % far.bit_length(),
-              "| cap 2^%d < n" % ((32*M).bit_length()-1),
-              "| exact miss < 1/16")
-    print("enumeration sets", checks)
-
-
-class Table:
-    """One mutable dense directory, independent key coins per bit, shared across IDs."""
-    def __init__(self, rows, rng):
-        self.L = L = (len(rows)-1).bit_length()
-        d = len(rows[0][0])
-        self.bits = [(rng.randrange(2), rng.randrange(d), rng.randrange(4)) for _ in range(L)]
-        self.head = [-1]*(1 << L)
-        self.prev = [-1]*len(rows)
-        self.nxt = [-1]*len(rows)
-        self.addr = [-1]*len(rows)
-        for i, (key, _) in enumerate(rows):
-            self.insert(i, key)
-
-    def key_sig(self, key):
-        return sum(1 << j for j, (coord, h, seed) in enumerate(self.bits)
-                   if not coord or seed < 2*(1+key[h]))
-
-    def query_sig(self, x, t, rng):
-        z = 0
-        for j, (coord, h, _) in enumerate(self.bits):
-            p = (1+(x[h] if coord else -t))/2
-            if rng.randrange(p.denominator) < p.numerator:
-                z |= 1 << j
-        return z
-
-    def insert(self, i, key):
-        a = self.key_sig(key)
-        j = self.head[a]
-        self.prev[i], self.nxt[i] = -1, j
-        if j >= 0:
-            self.prev[j] = i
-        self.addr[i], self.head[a] = a, i
-
-    def replace(self, i, key):
-        a, p, j = self.addr[i], self.prev[i], self.nxt[i]
-        if p < 0:
-            self.head[a] = j
-        else:
-            self.nxt[p] = j
-        if j >= 0:
-            self.prev[j] = p
-        self.insert(i, key)
-
-    def scan(self, center, r, cap):
-        out, lookups = [], 0
-        for flip in masks(self.L, r):
-            lookups += 1
-            i = self.head[center ^ flip]
-            while i != -1:
-                out.append(i)
-                if len(out) == cap:
-                    return out, lookups
-                i = self.nxt[i]
-        return out, lookups
-
-    def audit(self, rows):
-        seen = set()
-        for a, i in enumerate(self.head):
-            p = -1
-            while i != -1:
-                assert i not in seen and self.prev[i] == p
-                assert a == self.addr[i] == self.key_sig(rows[i][0])
-                seen.add(i)
-                p, i = i, self.nxt[i]
-        assert seen == set(range(len(rows)))
-
-
-def dynamic():
-    rng = Random(123125)
-    n, d = 47, 3
-    unit = (F(1),)*d
-    rows = [(unit, pow(-1, i)) for i in range(n)]
-    a = Table(rows, rng)
-    # Rig the center to produce a shared overflowing list, then one empty address.
-    ids, count = a.scan(a.addr[0], 2, 5)
-    assert len(ids) == 5 and count == 1
-    assert a.scan(a.addr[0] ^ 1, 0, 5) == ([], 1)
-    choices = list(product((F(-1), F(-1, 2), F(0), F(1, 2), F(1)), repeat=d))
-    nchecks = 0
-    for step in range(320):
-        i = 0 if step % 3 == 0 else rng.randrange(n)
-        key = rng.choice(choices) if step % 5 else unit
-        rows[i] = key, rng.choice((-1, 0, 1))
-        a.replace(i, key)
-        a.audit(rows)
-        x = rng.choice(choices)
-        t = max(score(x, rows[rng.randrange(n)][0]) for _ in range(3))
-        center = a.query_sig(x, t, rng)
-        r = radius(a.L, step % 4 + 1)
-        expected = {j for j, (k, _) in enumerate(rows)
-                    if bin(a.key_sig(k) ^ center).count("1") <= r}
-        ids, lookups = a.scan(center, r, n+1)
-        assert len(ids) == len(set(ids)) and set(ids) == expected
-        assert lookups == sum(comb(a.L, j) for j in range(r+1))
-        cap = rng.randrange(1, n+1)
-        got, paid = a.scan(center, r, cap)
-        assert got == ids[:cap] and paid <= lookups
-        nchecks += 1
-    print("linked-list replacements", nchecks, "| capped and complete probes agree")
 
 
 def weight(n, C, s, m):
@@ -267,95 +293,6 @@ def arithmetic():
         assert hits[-1] == pow(base-b, 3) and hits[-1]*8 <= pow(base, 3)
         assert len({hits[j] for j in range(b)}) == 1
     print("integer weights", cases, "| capped uniform ranges 1..17")
-
-
-def outcome(weights, heavy, U):
-    hs = sorted(heavy)
-    sums = list(accumulate(weights[i] for i in hs))
-    sh = sums[-1] if hs else 0
-
-    def decode(z):
-        if z < sh:
-            return hs[bisect_right(sums, z)]
-        i, offset = divmod(z-sh, U)
-        if i not in heavy and offset < weights[i]:
-            return i
-        return -1
-
-    return sh + len(weights)*U, decode
-
-
-def sampling():
-    count = 0
-    for weights in product((1, 2, 5), repeat=4):
-        for flags in product((0, 1), repeat=4):
-            heavy = {i for i, flag in enumerate(flags) if flag}
-            for U in (max([1] + [w for i, w in enumerate(weights) if i not in heavy]), 7):
-                total, decode = outcome(weights, heavy, U)
-                histogram = Counter(decode(z) for z in range(total))
-                assert histogram[-1] == total - sum(weights)
-                assert [histogram[i] for i in range(4)] == list(weights)
-                # Exactly two proposals, including the first rejected step.
-                assert all(F(histogram[i]*(total+histogram[-1]), pow(total, 2)-pow(histogram[-1], 2))
-                           == F(weights[i], sum(weights)) for i in range(4))
-                count += 1
-    print("proposal laws incl. empty lists", count)
-
-
-def integrated():
-    # Force the indexed path at a small size. All weights here are exact
-    # integers, so the accepted-position counts can test the true law.
-    rng = Random(6767)
-    n, C, d, m = 64, 2, 3, 20
-    x = (F(1),)*d
-    low, tie = (F(-1),)*d, (F(0),)*d
-    rows = [(tie, pow(-1, i)) for i in range(n)]
-    tables = [Table(rows, rng) for _ in range(m)]
-    k, u = ceil_root(pow(n, 13), 16), ceil_root(pow(n, 15)+1, 16)-1
-    reports = large_hits = 0
-    for step in range(32):
-        i = (step // 2) % 8
-        rows[i] = (x if step % 2 == 0 else low, pow(-1, i+step))
-        for a in tables:
-            a.replace(i, rows[i][0])
-        scores = [score(x, key) for key, _ in rows]
-        tips = [max(scores[rng.randrange(n)] for _ in range(ceil_root(n, 8)))
-                for _ in range(2*m+1)]
-        t = sorted(tips)[m]
-        assert sum(s >= t for s in scores) >= k and sum(s > t for s in scores) <= u
-        H = {j for j, s in enumerate(scores) if s > t + F(3, 4*C)}
-        found = set()
-        for a in tables:
-            sig = a.query_sig(x, t, rng)
-            visited, _ = a.scan(sig, radius(a.L, C), n+1)
-            found.update(j for j in visited if scores[j] > t + F(3, 4*C))
-        assert found == H
-        large_hits += len(H)
-        w = [weight(n, C, s, m) for s in scores]
-        exact = [pow(F(n), int(C*(1+s))) for s in scores]
-        assert w == [e*(1 << (2*m)) for e in exact]
-        U = 2*ceil_root(pow(n, 3), 4)*weight(n, C, t, m)
-        assert all(w[j] <= U for j in range(n) if j not in H)
-        total, decode = outcome(w, found, U)
-        assert total <= 9*ceil_root(pow(n, 15), 16)*sum(w)
-        pos = 0
-        for j in sorted(found):
-            assert decode(pos) == decode(pos+w[j]-1) == j
-            pos += w[j]
-        for j in range(n):
-            start = pos+j*U
-            if j in found:
-                assert decode(start) == decode(start+U-1) == -1
-            else:
-                assert decode(start) == decode(start+w[j]-1) == j
-                if w[j] < U:
-                    assert decode(start+w[j]) == -1
-        v = [r[1] for r in rows]
-        assert F(sum(ai*vi for ai, vi in zip(w, v)), sum(w)) == \
-            sum(e*vi for e, vi in zip(exact, v))/sum(exact)
-        reports += 1
-    assert large_hits == 16
-    print("indexed pilot/report/proposal states", reports, "| nonempty", large_hits)
 
 
 def lower_gap():
@@ -509,92 +446,282 @@ def adaptive_obstruction():
     print("cube noise indicators", 256, "| Hadamard orders 2..32 by doubling")
 
 
-def lifted_norm_bits():
-    # The elementary pi<22/7 and ln(2)<3/4 bounds leave strict margins.
-    assert 3/(8*F(22, 7)) > F(29, 256)
-    assert 2*pow(F(23, 256), 2) > F(3, 4*64)
-
-    def sign(a, b, c):
-        """Sign of a+b*sqrt(c), with zero positive."""
-        if b >= 0:
-            return a >= 0 or a*a <= b*b*c
-        return a >= 0 and a*a >= b*b*c
-
-    for a, b, z in product(range(-8, 9), repeat=3):
-        assert sign(a, b, z*z) == (a + b*abs(z) >= 0)
-    # Exact binomial projection counts for the 2D sign comparison.
-    length = 64
-    dist = [(2*j-length, comb(length, j)) for j in range(length+1)]
-    atom = F(comb(length, length//2), pow(2, length))
-    for t, ideal in [(-2, 0), (-1, F(1, 3)), (0, F(1, 2)), (1, F(2, 3)), (2, 1)]:
-        # The tested inner product is t/2.
-        mass = sum(wa*wb for a, wa in dist for b, wb in dist
-                   if (a >= 0) == sign(t*a, b, 4-t*t))
-        p = F(mass, pow(2, 2*length))
-        assert abs(p-ideal) <= F(4, isqrt(length))
-        if t == -2:
-            assert p == atom
-        if t == 0:
-            assert p == (1+pow(atom, 2))/2
-        if t == 2:
-            assert p == 1
-    print("norm extension: exact radical signs", pow(17, 3), "| projection pairs", 5*pow(65, 2))
+def rescale():
+    for k in range(1, 15):
+        n = 1 << k
+        for x in [F(-1), F(-3, 4), F(0), F(1, 2), F(1)]:
+            for G in [F(81, 2), F(41), F(40*n+1)]:
+                bits = (n*int(G+1)).bit_length()
+                y = F(int((1 << bits)*40*x/G), 1 << bits)
+                assert abs(y) <= abs(x) and abs(G*y-40*x) <= F(1, n)
+    for width in range(1, 10):
+        for best in range(1, width+1):
+            for rounds in (2, 4, 8):
+                dummy = 8*(F(best)-F(1, 4))
+                assert 8*best-dummy == 2
+                for losses in range(rounds//2, rounds+1):
+                    assert dummy-8*(best-F(losses, rounds)) >= 2
 
 
-def top_lists():
-    # Scores in units of 1/10, h=4 units, xi=8 units. All subsets
-    # compatible with the coverage invariant are possible, without assuming monotone reports.
-    cases = fills = reports = 0
-    for scores in combinations_with_replacement((-10, -5, 0, 5, 10), 5):
-        n = len(scores)
-        for k in range(1, n):
-            previous = [set()]
-            for t in range(10, -11, -4):
-                eligible = [i for i, s in enumerate(scores) if s > t]
-                must = {i for i, s in enumerate(scores) if s > t+4}
-                small = []
-                for bits in product((0, 1), repeat=len(eligible)):
-                    got = {i for i, bit in zip(eligible, bits) if bit}
-                    if len(got) < k:
-                        if must <= got:
-                            small.append(got)
-                        continue
-                    for prev in previous:
-                        chosen = set(sorted(prev | got, key=lambda i: (-scores[i], i))[:k])
-                        assert len(chosen) == k
-                        assert max(s for i, s in enumerate(scores) if i not in chosen) <= \
-                            min(scores[i] for i in chosen) + 8
-                        reports += 1
-                previous = small
-                if not small:
-                    break
-            for chosen in previous:
-                chosen = chosen.copy()
-                for i in range(k):
-                    if len(chosen) < k:
-                        chosen.add(i)
-                assert len(chosen) == k and t == -10
-                assert max(s for i, s in enumerate(scores) if i not in chosen) <= \
-                    min(scores[i] for i in chosen) + 4
-                fills += 1
-            cases += 1
-    assert reports and fills
-    print("top-list tie patterns and k", cases, "| stopping pairs", reports, "| fills", fills)
+def promised_rates():
+    # Normalize the exponent comparison by 1/(1-v^2).
+    for s, h in product([F(i, 20) for i in range(-20, 21)], repeat=2):
+        v = max(0, h-max(s, 0))
+        if v:
+            assert (1-s*s)*(1-h*h) <= 1-v*v
+            for C in (F(1), F(5, 4), F(7, 4), F(2), F(3)):
+                charge = min(1, C*v)*(1-v*v)
+                if C*C >= 3:
+                    assert charge <= 1-1/(C*C)
+                else:
+                    assert 27*charge*charge <= 4*C*C
+    # n=4 and C'=2 make quarter-grid scores give rational weights.
+    n = 4
+    for row in combinations_with_replacement(range(-4, 5), n):
+        Z = sum(F(2)**s for s in row)
+        if sum(row) >= 0:
+            assert Z >= n
+        if Z < n:
+            continue
+        for h in range(-4, 5):
+            for g in range(5):
+                ids = [s for s in row if max(0, h-max(s, 0)) == g]
+                for part in ([s for s in ids if s < 0], [s for s in ids if s >= 0]):
+                    assert len(part)*F(2)**h/Z <= 2**g
+    # Exhaust all free sign pairs for small planted and background keys.
+    d0, prefix = 5, 2
+    signs = list(product((-1, 1), repeat=d0))
+    for x, y in product(signs, repeat=2):
+        before = score(x, y)
+        after = score((1,)*prefix+x, (1,)*prefix+y)
+        assert after == (prefix+d0*before)/(d0+prefix)
+        assert 0 <= after-before <= F(2*prefix, d0+prefix)
+    print("Mass bounds, nonnegative-score rates and prefix shifts passed.")
+
+
+def binary_witnesses():
+    # Expand a bounded integer identity into unary Boolean products.
+    for p, q in product(product(range(3), repeat=2), repeat=2):
+        x = [int(i < z) for z in p for i, j in product(range(2), repeat=2)]
+        y = [int(j < z) for z in q for i, j in product(range(2), repeat=2)]
+        m = sum(a*b for a, b in zip(p, q))
+        B = len(x)
+        assert m == sum(a*b for a, b in zip(x, y))
+        for c in range(B+1):
+            left, right = [], []
+            for i, j in product(range(B), repeat=2):
+                left.extend((1-x[i]*x[j], x[i]*x[j]))
+                right.extend((1, 1-y[i]*y[j]))
+            left += x*(2*c)+[1]*(B*B-c*c)
+            right += y*(2*c)+[1]*(B*B-c*c)
+            assert len(left) == len(right) <= 5*B*B
+            assert sum(a*b for a, b in zip(left, right)) == 2*B*B-(m-c)**2
+    for h in (4, 16, 64):
+        D = [[(-1)**bin(i & j).count("1") for j in range(h)] for i in range(h)]
+        V = [[(-1)**bin((i & (i >> 1)) & 0x55).count("1")*a for a in D[i]]
+             for i in range(h)]
+        DV = [[sum(a*b for a, b in zip(r, c)) for c in zip(*V)] for r in D]
+        assert all(abs(a) == isqrt(h) for row in DV for a in row)
+        for i, j in product(range(h), repeat=2):
+            assert sum(a*b for a, b in zip(DV[i], V[j])) == h*D[i][j]
+    print("Boolean squared-distance and signed Hadamard factors passed.")
+
+
+def history_laws():
+    # A persistent two-valued seed and a binary answer. The second query
+    # uses the first answer. Enumerate kernels with a biased seed posterior.
+    def prob(p, a):
+        return p if a else 1-p
+
+    def tv(p, q):
+        return sum(abs(x-y) for x, y in zip(p, q))/2
+
+    unit = [F(t, 4) for t in range(5)]
+    for u, v, w, y in product(unit, repeat=4):
+        first = [u, v]
+        real = [[w, y], [1-w, 1-y]]
+        ideal = [F(1, 3), F(2, 3)]
+        start = [prob(first[s], a)/2 for s, a in product(range(2), repeat=2)]
+        error = tv(start, [F(1, 4)]*4)
+        pairs = list(product(range(2), repeat=3))
+        actual = [prob(first[s], a)*prob(real[s][a], b)/2 for s, a, b in pairs]
+        target = [prob(ideal[a], b)/4 for s, a, b in pairs]
+        step = sum(abs(real[s][a]-ideal[a])/4 for s, a in product(range(2), repeat=2))
+        assert tv(actual, target) <= error+step
+    print("Persistent private seeds and adaptive two-query kernels passed.")
+
+
+def dynamic_batches():
+    """Check the delayed cover, including partially filled nonbinary epochs."""
+    rng = Random(4315)
+    for n in (5, 7, 8, 9, 16, 29):
+        # t is the number of global replacements, E the epoch starting time.
+        for trial in range(20):
+            live = [(i, 0) for i in range(n)]
+            bases = {0: set(live)}
+            batches = {}
+            for time in range(1, 4*n+1):
+                E = (time-1)//n*n
+                if time == E+1:
+                    bases[E] = set()
+                i = rng.randrange(n) if trial else 0
+                old = live[i]
+                live[i] = (i, time)
+                for b in list(bases.values())+list(batches.values()):
+                    b.discard(old)
+                for j in range(4*(time-E-1), min(n, 4*(time-E))):
+                    if live[j][1] <= E:
+                        bases[E].add(live[j])
+                for p in range(n.bit_length()):
+                    size = 1 << p
+                    start = E+(time-E-1)//size*size
+                    if start+size <= E+n:
+                        batches.setdefault((start, size), set()).add(live[i])
+                # Check a ready base at each transition.
+                if time == E+n:
+                    assert bases[E] == {row for row in live if row[1] <= E}
+                base = max(0, E-n)
+                parts = [list(bases[base])] if E else [[r for r in live if r[1] == 0]]
+                for E0 in range(base, E+1, n):
+                    left = E0
+                    while left < min(E0+n, time):
+                        choices = [s for a, s in batches if a == left and
+                                   (s == 1 or a+2*s <= time)]
+                        length = max(choices)
+                        parts.append(list(batches[left, length]))
+                        left += length
+                assert sorted(x for part in parts for x in part) == live
+                assert len(parts) <= 1+8*n.bit_length()
+    # A ready pool being deleted from stays valid throughout its rebuild.
+    for den in (9, 16, 31, 64):
+        e = F(1, den)
+        for m in range(16*den+1, 32*den):
+            cap = (m+32*den-1)//(32*den)
+            assert e+F(2, m)+F(2*cap, m) < 2*e
+    print("Delayed intervals, base snapshots and rebuilding deadlines passed.")
+
+
+def centers():
+    rng = Random(139)
+    e = F(1, 10)
+    step = 1 << 12
+    assert F(1, step) <= e**2/32
+    shifts = reached = 0
+    for _ in range(18):
+        keys = {i: (F(rng.choice([-4, -1, 2, 3, 4]), 4),
+                    F(rng.choice([-1, 1, 3, 4]), 4)) for i in range(512)}
+        todo = [(list(keys), (F(0), F(0)), 0)]
+        seen = set()
+        x = (F(3, 4), -1)
+        while todo:
+            ids, c, depth = todo.pop()
+            if not ids:
+                continue
+            assert depth*e**2 <= 2
+            y = {i: tuple(a-b for a, b in zip(keys[i], c)) for i in ids}
+            mu = tuple(sum(v)/len(ids) for v in zip(*y.values()))
+            assert all(score(z, z) <= 1 for z in y.values())
+            assert all(score(x, c)+score(x, y[i]) == score(x, keys[i]) for i in ids)
+            if len(ids) <= 16/e or score(mu, mu) <= e*e:
+                assert not seen.intersection(ids)
+                seen.update(ids)
+                continue
+            u = tuple(F(int(v*step), step) for v in mu)
+            moved = [i for i in ids if 2*score(y[i], u)-score(u, u) >= e**2/2]
+            assert len(moved) >= len(ids)*e**2/4
+            # Test arbitrary interleaved deletions, with a frozen split vector.
+            survive = set(ids)
+            for j in rng.sample(ids, min(len(ids), 3)):
+                survive.remove(j)
+            assert len(survive.difference(moved)) <= len(ids)*(1-e**2/4)
+            todo.append(([i for i in ids if i not in moved], c, depth))
+            todo.append((moved, tuple(a+b for a, b in zip(c, u)), depth+1))
+            shifts += 1
+            reached = max(reached, depth+1)
+        assert seen == set(keys)
+    assert shifts and reached >= 2
+    print("Dyadic translations, shrinkage and exact score recovery passed.")
+
+
+def centered_lists():
+    # Scalar residuals and actual shifts in units of 1/100. Synthesize complete
+    # designated visits and arbitrary extra visits. Check all merged prefixes.
+    rng = Random(49473)
+    e, slack, mesh = 10, 60, 4
+    h0 = slack-3*e
+    for _ in range(40):
+        seq, actual = [], {}
+        for t in (-23, 8, 19):
+            residual = [a for _ in range(104) for a in (rng.randint(0, 18),)]
+            residual += [-a for a in residual]
+            for _ in range(4):
+                a = rng.randint(36, 72)
+                residual.extend([a, -a])
+            left = set(range(len(residual)))
+            for i, a in enumerate(residual):
+                actual[t, i] = a+t
+            visits = [(-((-a)//mesh)*mesh, i) for i, a in enumerate(residual)]
+            visits += [(mesh*rng.randrange(8, 21), rng.randrange(len(residual)))
+                       for _ in range(35)]
+            def select(i, h):
+                assert residual[i] >= h-slack and max(residual[j] for j in left) <= h
+                seq.append((t+h, (t, i)))
+                left.remove(i)
+            for h, i in sorted(visits, reverse=True):
+                if h > h0 and i in left and residual[i] >= h-slack:
+                    select(i, h)
+            while 2*(len(residual)-len(left))*100 < e*len(residual):
+                path = sorted(left)
+                while len(path) > 1:
+                    mid = len(path)//2
+                    path = max((path[:mid], path[mid:]),
+                               key=lambda js: F(sum(residual[j] for j in js), len(js)))
+                select(path[0], h0)
+            for i in sorted(left, key=residual.__getitem__, reverse=True):
+                select(i, residual[i])
+        order = [actual[k] for _, k in sorted(seq, key=lambda pair: -pair[0])]
+        assert len(order) == len(actual)
+        minimum = order[0]
+        for z in order[1:]:
+            assert z <= minimum+slack
+            minimum = min(minimum, z)
+    print("Merged priorities and low-score completion passed.")
+
+
+def thin_background():
+    u, v = F(3, 8), F(9, 64)
+    beta = 1-u*(1+v)
+    a2 = (1-u*u)*(1-v*v)
+    assert beta+u*v == 1-u and 0 < beta*beta < a2
+    assert beta*(1-beta*beta/a2) == F(617937, 1766600) > F(3497, 10000)
+    assert (1-F(2, 3)**2)/2 == F(5, 18)
+    assert F(1, 4)+F(3, 4)*F(2, 3) == 1-F(1, 4)
+    # A single fixed subset is chosen by the average over all seeds.
+    for cells in product(range(3), repeat=8):
+        totals = [cells[j]+cells[j+4] for j in range(4)]
+        active = sorted(range(4), key=totals.__getitem__)[:2]
+        assert 2*sum(totals[j] for j in active) <= sum(totals)
+    print("Active-index budgets and the coefficient-one lower bound passed.")
 
 
 def main():
-    pilot_and_bits()
-    enumeration()
-    dynamic()
+    filters()
+    rates()
+    thin_background()
+    dynamic_batches()
+    centers()
+    centered_lists()
+    promised_rates()
+    binary_witnesses()
+    history_laws()
+    clipped()
+    selection()
     arithmetic()
-    sampling()
-    integrated()
     lower_gap()
     median_gap()
+    rescale()
     adaptive_obstruction()
-    lifted_norm_bits()
-    top_lists()
-    print("PASS. Finite checks do not establish the asymptotic claims or the OV hypothesis.")
+    print("PASS. Finite checks only. The asymptotic bounds are analytic.")
 
 
 if __name__ == "__main__":
