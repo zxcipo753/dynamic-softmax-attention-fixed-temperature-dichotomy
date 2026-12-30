@@ -10,19 +10,20 @@ authors:
   - given-names: "Peiwei"
     family-names: "Wu"
     orcid: "https://orcid.org/0009-0008-3096-1669"
-version: "1.1.0"
+version: "1.1.1"
 date-released: "2026-12-28"
 repository-code: "https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy"
 url: "https://github.com/zxcipo753/dynamic-softmax-attention-fixed-temperature-dichotomy"
 abstract: >-
-  Preprint, LaTeX source and exact finite checks for a dynamic data structure
-  that estimates scalar softmax attention with whole-row replacements.
-  Centering the keys gives a worst-case query exponent of 1 - 1/C^2 for
-  fixed rational coefficients C at least the square root of three.
-  Under a lower bound on the normalizer, matching exponents hold for
-  near-linear ordered records at coefficients at least the square root of three.
-  A converse for envelopes tending to infinity assumes randomized
-  low-dimensional Orthogonal Vectors.
+  Source and exact finite checks for a dynamic sampler and scalar estimator
+  for softmax attention. The index supports whole-row replacements and
+  adapts its worst-case time to each coefficient within a fixed rational
+  cap. For every fixed positive coefficient, polynomially many ordered
+  records encoded separately by row still require a positive probe
+  exponent. With near-linear records and total weight at least n, the
+  optimal exponent is 1 - 1/C^2 for fixed rational C at least the square
+  root of three. A separate word-RAM lower bound for large coefficients
+  assumes randomized low-dimensional Orthogonal Vectors.
 keywords:
   - softmax attention
   - dynamic data structures

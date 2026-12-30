@@ -28,9 +28,27 @@ def rates():
             assert min(1, C*g)*curve(g) <= t
     for s, h in product([F(i, 25) for i in range(-25, 26)], repeat=2):
         g = h-s
-        if 0 <= g <= 1:
+        if 0 <= g <= F(3, 2):
             assert (1-s*s)*(1-h*h) <= (1-g*g/4)**2
             assert ((1-s*s)*(1-h*h) == (1-g*g/4)**2) == (h == -s)
+
+    # Endpoint classes beyond the score grids, including caps below one.
+    assert 2*curve(F(3, 2)) == F(98, 625) < curve(F(1))
+    for i in range(97):
+        C = F(i, 32)
+        assert min(1, 2*C)*curve(F(3, 2)) <= min(1, C)*curve(F(1))
+        cap = min(1, C)*F(9, 25)
+        if C*C >= 3:
+            assert cap <= 1-1/(C*C)
+        else:
+            assert 27*cap*cap <= 4*C*C
+        for mesh in (1, 3, 7, 16):
+            j = max(1, -(-i*mesh//32))
+            high = F(j, mesh)
+            assert 0 <= high-C <= F(1, mesh)
+            for g in [F(0), F(1, 3), F(7, 10), F(1), F(3, 2)]:
+                inc = min(1, high*g)-min(1, C*g)
+                assert 0 <= inc <= F(3, 2*mesh)
 
 
 def sign_radical(a, b, c):
@@ -120,6 +138,69 @@ def filters():
         g = (0, 0, -2, 3)
         assert projection_floor(g, x, v) == (-2, 3)[v]
     print("Score bands, integer projection tests and exponents passed.")
+
+
+def slabs_and_budgets():
+    # A small rational grid, independent of the asymptotic parameter choice.
+    # The lift vanishes. Each sign sum is divided by two before projection.
+    dirs = list(product((-2, 0, 2), repeat=4))
+    z, u = (1, 1, -1, 1), (1, -1, -1, 1)
+    for b in (2, 3, 5):
+        for g in dirs:
+            v = tuple(F(b*j, 2) for j in g) + (0, 0)
+            for x, key in ((u, False), (z, True)):
+                q = projection_floor(v, x, key)
+                assert q == b*sum(i*j for i, j in zip(g, x))//4
+                for t in (1, 2, 3, 5):
+                    assert (q == t) == (4*t <= b*sum(
+                        i*j for i, j in zip(g, x)) < 4*(t+1))
+    # Exact tilt in direction (4,-3) perpendicular to (3,4). Use a
+    # rational base so both the likelihood ratio and its product law
+    # can be checked without evaluating an exponential.
+    signs = list(product((-1, 1), repeat=6))
+    keys = lambda a: 3*sum(a[:3])+4*sum(a[3:])
+    orth = lambda a: 4*sum(a[:3])-3*sum(a[3:])
+    hit = [a for a in signs if 2 <= keys(a) < 6]
+    assert 0 < len(hit) < len(signs)
+    for t in (F(2, 3), F(1), F(5, 4)):
+        moment = sum(t**orth(a) for a in signs)/len(signs)
+        tilted = sum(t**orth(a) for a in hit)/(len(signs)*moment)
+        den = (t**4+t**-4)**3*(t**3+t**-3)**3
+        assert moment == den/len(signs)
+        assert sum(t**orth(a) for a in hit)/len(hit) == (
+            moment*tilted*len(signs)/len(hit))
+    # Conditional first-hit probabilities by enumerating a small alphabet.
+    alphabet = hit[:3]+[a for a in signs if a not in hit][:3]
+    first = Counter(next((a for a in block if a in hit), None)
+                    for block in product(alphabet, repeat=4))
+    assert first[None] == 3**4 and len({first[a] for a in hit[:3]}) == 1
+    for den in (128, 1024, 8192):
+        theta, zeta = F(1, den), F(8, den)
+        for i in range(97):
+            g = F(i, 64)
+            num = (1-theta)*max(0, g-4*theta)**2
+            assert 0 <= g*g-num <= 2*zeta
+            W = (1-g*g/4)**2
+            assert F(1, 8) <= W <= (1-g*g/4+zeta/2)**2 <= W+7*zeta
+            if 0 < g < 1 and g > 3*zeta:
+                assert 1-(g-3*zeta)**2+zeta <= 1-g*g+7*zeta
+    print("Narrow slabs, tilt identities, first hits and exponent slack passed.")
+
+
+def signed_lists():
+    # The algorithm may choose any nonempty proper set. Isolated high and
+    # low scores force opposite decisions even after half-prefix padding.
+    for n in range(2, 9):
+        for j, sign in product(range(n), (-1, 1)):
+            base = [F((i % 3)-1, 16) for i in range(n)]
+            base[j] = F(3*sign, 4)
+            for scores in (base, [(s+1)/2 for s in base]):
+                for mask in range(1, (1 << n)-1):
+                    outside = max(s for i, s in enumerate(scores) if not mask >> i & 1)
+                    inside = min(s for i, s in enumerate(scores) if mask >> i & 1)
+                    if outside-inside <= F(1, 4):
+                        assert bool(mask >> j & 1) == (sign == 1)
+    print("Membership for isolated maxima and minima passed.")
 
 
 def layout(ids, tags, L, H):
@@ -285,6 +366,15 @@ def arithmetic():
             assert a >= prev > -1
             prev = a
             cases += 1
+    # Rational caps and a zero coefficient, using exact powers to cancel roots.
+    for C in (F(0), F(1, 64), F(3, 5), F(7, 4)):
+        for j in range(-9, 10):
+            s = F(j, 9)
+            e = C*(1+s)
+            a = weight(29, C, s, 12)
+            t = 29**e.numerator
+            r = e.denominator
+            assert (2**24-2**12)**r*t <= a**r <= (2**24)**r*t
     # Uniform rejection from exactly 3 attempts, conditioned on success.
     for b in range(1, 18):
         base = 1 << (b-1).bit_length()
@@ -296,29 +386,35 @@ def arithmetic():
 
 
 def lower_gap():
-    # Enumerate all acceptance patterns on four sampled strings, actual
-    # message tables, and the normalized score of an individual replaced ID.
+    # Four arbitrary tests, repeated twice. The dummy uses seven of eight
+    # final coordinates. Independently test every eight-bit acceptance mask.
     count = 0
     for q in (1, 2, 4):
-        C, n, R = 8*(q+1), 64, 4
-        dummy = (F(0),)*q + (F(3, 4),)
-        for messages in product(range(q), repeat=R):
-            for accept in product((False, True), repeat=R):
+        C, n, R = 16*(q+1), 128, 8
+        dummy = tuple(z for t in range(R) for z in (0,)*q+(int(t < 7),))
+        for msgs in product(range(q), repeat=4):
+            for mask in product((0, 1), repeat=4):
                 x, key = [], []
-                for j, (msg, ok) in enumerate(zip(messages, accept)):
-                    x.extend([1 if (ok if z == msg else (z+j) % 2) else -1
-                              for z in range(q)] + [1])
+                for j, (msg, ok) in enumerate(zip(msgs*2, mask*2)):
+                    x.extend([ok if z == msg else (z+j) % 2 for z in range(q)] + [1])
                     key.extend([int(z == msg) for z in range(q)] + [0])
-                assert len(x) <= pow((n-1).bit_length(), 2)
-                e, ed = C*score(x, key), C*score(x, dummy*R)
-                assert e == 8*(2*F(sum(accept), R)-1) and ed == 6
-                if all(accept):
-                    assert F(pow(n, int(e)), pow(n, int(e))+(n//2)*pow(n, 6)) == F(2*n, 2*n+1)
-                    assert F(2*n, 2*n+1)-F(1, 10) > F(1, 2)
-                else:
-                    assert e <= 4
-                    assert F(1, 1+pow(n, 2))+F(1, 10) < F(1, 2)
+                assert set(x+key+list(dummy)) <= {0, 1}
+                assert len(x) == len(key) == len(dummy) <= (n-1).bit_length()**2
+                e, ed = C*score(x, key), C*score(x, dummy)
+                assert e == 16*F(sum(mask), 4) and ed == 14
                 count += 1
+        for mask in product((0, 1), repeat=8):
+            f = F(sum(mask), 8)
+            for scale in (C, C+1, 2*C, F(31*C, 4), n*n*C):
+                gap = F(scale, q+1)*(f-F(7, 8))
+                if f == 1:
+                    assert gap >= 2
+                    assert F(2*n, 2*n+1)-F(1, 10) > F(1, 2)
+                elif f <= F(3, 4):
+                    assert gap <= -2
+                    assert F(1, 1+n*n)+F(1, 10) < F(1, 2)
+                else:
+                    assert gap == 0
     for k, delta in product(range(1, 21), (F(1, 2), F(1, 20), F(1, 1000))):
         lam = F(1, 2*k)
         eta = lam*delta
@@ -330,16 +426,16 @@ def lower_gap():
 def median_gap():
     """Check an ambiguous proof as well as the two separated cases."""
     q, n, tests = 2, 64, 8
-    C = 8*(q+1)
+    C = 16*(q+1)
     key = (1, 0, 0)*tests
-    dummy = (0, 0, F(3, 4))*tests
+    dummy = (0, 0, 1)*7+(0, 0, 0)
     half, tol = F(1, 2), F(1, 10)
     checked = 0
     for accepted in (6, 7, 8):
-        x = tuple(a for j in range(tests) for a in (1 if j < accepted else -1, -1, 1))
+        x = tuple(a for j in range(tests) for a in (int(j < accepted), 0, 1))
         assert len(x) == len(key) == len(dummy) <= pow((n-1).bit_length(), 2)
         e, ed = C*score(x, key), C*score(x, dummy)
-        assert e == 2*accepted-8 and ed == 6
+        assert e == 2*accepted and ed == 14
         # Equal numbers of identical real and dummy keys.
         real = pow(F(n), int(e))
         answer = real/(real + pow(F(n), int(ed)))
@@ -446,21 +542,54 @@ def adaptive_obstruction():
     print("cube noise indicators", 256, "| Hadamard orders 2..32 by doubling")
 
 
-def rescale():
-    for k in range(1, 15):
-        n = 1 << k
-        for x in [F(-1), F(-3, 4), F(0), F(1, 2), F(1)]:
-            for G in [F(81, 2), F(41), F(40*n+1)]:
-                bits = (n*int(G+1)).bit_length()
-                y = F(int((1 << bits)*40*x/G), 1 << bits)
-                assert abs(y) <= abs(x) and abs(G*y-40*x) <= F(1, n)
-    for width in range(1, 10):
-        for best in range(1, width+1):
-            for rounds in (2, 4, 8):
-                dummy = 8*(F(best)-F(1, 4))
-                assert 8*best-dummy == 2
-                for losses in range(rounds//2, rounds+1):
-                    assert dummy-8*(best-F(losses, rounds)) >= 2
+def field_checks():
+    """Test the integer lifts in a quadratic field, with a nontrivial basis."""
+    # F_5[t]/(t^2-3). Use the entire multiplicative group repeated to
+    # length 32*l. This checks a witness, not the general existence argument.
+    p, T, ell = 5, 2, 3
+    m, H = 32*ell, 2*T*ell*(p-1)
+    multipliers = list(range(1, p))*(m//(p-1))
+    assert 3 not in {i*i % p for i in range(p)}
+    for w in range(1, p):
+        assert sum(4*min(a*w % p, -a*w % p) >= p for a in multipliers) >= m//4
+    def mul(a, b):
+        x, y = a
+        u, v = b
+        return (x*u+3*y*v) % p, (x*v+y*u) % p
+
+    field = list(product(range(p), repeat=2))
+    basis = [(2**b, 0) for b in range(ell)]+[(0, 2**b) for b in range(ell)]
+    # Test each summand at bit level, then add all pairs of attainable lifts.
+    for alpha, h in product(range(1, p), range(2)):
+        lifts = set()
+        for a, b in product(field, repeat=2):
+            x = [(v >> bit) & 1 for v in a for bit in range(ell) for _ in range(p-1)]
+            y = [int(j < alpha*mul(z, b)[h] % p) for z in basis for j in range(p-1)]
+            value = sum(i*j for i, j in zip(x, y))
+            target = alpha*mul(a, b)[h] % p
+            assert len(x) == len(y) == H//T and value % p == target
+            lifts.add((value, target))
+        for (u, a), (v, b) in product(lifts, repeat=2):
+            assert 0 <= u+v <= H and (u+v-a-b) % p == 0
+            for claim in range(H+1):
+                r = (a+b-claim) % p
+                assert abs(u+v-claim) >= min(r, p-r)
+    # For every nonzero field error, minimize each discrepancy over all
+    # (even unbounded) congruent claims. Check the concatenated gap.
+    for err in field[1:]:
+        losses = [min(a*w % p, -a*w % p)**2 for a in multipliers for w in err]
+        assert 64*sum(losses) >= m*p*p
+    for p in (5, 7, 11, 17, 31, 67, 131, 257):
+        ell = (p-1).bit_length()
+        m = 32*ell
+        H = 2*(p-1)*ell*(p-1)
+        width, peak = 10*m*H*H, 4*m*H*H
+        gap = m*p*p//1280
+        scale = (4*width+gap-1)//gap
+        assert 1 <= gap <= peak <= width
+        assert F(scale*gap, 2*width) >= 2
+        assert scale*(F(m*p*p, 640)-gap) >= 4*width
+    print("Modular products, integer lifts and Boolean dummy gaps passed.")
 
 
 def promised_rates():
@@ -469,7 +598,7 @@ def promised_rates():
         v = max(0, h-max(s, 0))
         if v:
             assert (1-s*s)*(1-h*h) <= 1-v*v
-            for C in (F(1), F(5, 4), F(7, 4), F(2), F(3)):
+            for C in (F(0), F(1, 32), F(3, 4), F(1), F(5, 4), F(7, 4), F(2), F(3)):
                 charge = min(1, C*v)*(1-v*v)
                 if C*C >= 3:
                     assert charge <= 1-1/(C*C)
@@ -694,7 +823,25 @@ def thin_background():
     a2 = (1-u*u)*(1-v*v)
     assert beta+u*v == 1-u and 0 < beta*beta < a2
     assert beta*(1-beta*beta/a2) == F(617937, 1766600) > F(3497, 10000)
+    u = F(187, 500)
+    v = u*u
+    beta = 1-u*(1+v)
+    a2 = (1-u*u)*(1-v*v)
+    assert 0 < beta*beta < a2 and beta*(1-beta*beta/a2) > F(34979, 100000)
+    r = F(47, 72)
+    assert r*(1-r*r)/(2-r) == F(139825, 502848) > F(278066, 10**6)
     assert (1-F(2, 3)**2)/2 == F(5, 18)
+    r = F(13, 20)
+    assert r*(1-r*r)/(2-r) == F(1001, 3600) > F(5, 18)
+    for C in (F(51, 100), F(3, 4), F(1), F(4, 3), F(2), F(4)):
+        for r in (F(j, 20) for j in range(1, 20)):
+            if C*r >= 1:
+                continue
+            z = (1-C*r)/(C*(2-r))
+            beta = 1-2*C*z
+            assert 0 <= z < 1 and 0 < beta <= 1
+            assert beta == (2*C-1)*r/(2-r) == C*r*(1-z)
+            assert beta+C*z == 1-C*z
     assert F(1, 4)+F(3, 4)*F(2, 3) == 1-F(1, 4)
     # A single fixed subset is chosen by the average over all seeds.
     for cells in product(range(3), repeat=8):
@@ -704,10 +851,53 @@ def thin_background():
     print("Active-index budgets and the coefficient-one lower bound passed.")
 
 
+def repeated_keys():
+    # All ways to pair two physical addresses into a source in a table of
+    # three rows. Distinct indices keep their own encodings. Compare entire
+    # adaptive traces, including insertion without returning an old copy.
+    inserted = 0
+    for one in range(3):
+        pair = [i for i in range(3) if i != one]
+        for a, b, q in product(range(4), range(4), range(32)):
+            db = tuple(a if i == one else b for i in range(3))
+            old, seen, nodes = trace(db, q)
+            for group in ([one], pair):
+                for new in range(4):
+                    alt = tuple(new if i in group else db[i] for i in range(3))
+                    changed = trace(alt, q)[0] != old
+                    if changed and seen.isdisjoint(group):
+                        assert any(lo <= p <= hi for lo, hi in nodes
+                                   for i in group for p in postings(i, new))
+                        inserted += len(group) > 1
+    assert inserted > 0
+    for n in range(2, 69):
+        for N in range(1, n+1):
+            assert F(n, n//N) <= 2*N
+    for sigma in (F(0), F(1, 10), F(1), F(3), F(19)):
+        for C in (F(i, 32) for i in range(1, 33)):
+            beta = C*C/(4*(1+sigma))
+            x = beta/(1+sigma)
+            rho = beta/C
+            first2 = beta*(1-rho*rho)
+            second2 = rho*rho*(1+sigma-beta)
+            assert 0 < beta < C and beta < 1 and beta*(1+sigma) < C*C
+            assert first2 == beta*(1-x/4) and second2 == beta*(1-x)/4
+            target = C*C/(16*(1+sigma))
+            # Compare sqrt(first2) - sqrt(second2) with sqrt(target).
+            diff = first2-second2-target
+            assert diff >= 0 and diff**2 >= 4*second2*target
+    assert F(1, 3)*(1-F(1, 9)) == 4*F(2, 27)
+    assert F(1, 9)*F(2, 3) == F(2, 27)
+    print("Repeated sources, retained intervals and small-coefficient bounds passed.")
+
+
 def main():
     filters()
+    slabs_and_budgets()
+    signed_lists()
     rates()
     thin_background()
+    repeated_keys()
     dynamic_batches()
     centers()
     centered_lists()
@@ -719,7 +909,7 @@ def main():
     arithmetic()
     lower_gap()
     median_gap()
-    rescale()
+    field_checks()
     adaptive_obstruction()
     print("PASS. Finite checks only. The asymptotic bounds are analytic.")
 

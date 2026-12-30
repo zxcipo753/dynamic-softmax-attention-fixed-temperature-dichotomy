@@ -3,7 +3,7 @@
   "upload_type": "publication",
   "publication_type": "preprint",
   "publication_date": "2026-12-28",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "creators": [
     {
       "name": "Peng, Qian",
@@ -21,7 +21,7 @@
       "orcid": "0009-0009-2486-2485"
     }
   ],
-  "description": "For a table of keys and scalar values with whole-row replacements, a randomized data structure samples from the full softmax distribution for fresh queries in polylogarithmic dimension. The logits are a fixed coefficient C times the natural logarithm of the table size n times a normalized inner product. Construction and space are near-linear, replacements take polylogarithmic time, and dynamic centering gives worst-case query exponent 2C/(3√3) for C between one and √3, and 1 − 1/C² for larger fixed rational C. When the weights sum to at least n and C is at least the square root of three, the exponent 1 − 1/C² is optimal for near-linear ordered records encoded separately by row. The sampler controls the joint distribution of a polynomial adaptive interaction. The randomized low-dimensional Orthogonal Vectors hypothesis rules out a common positive saving for all fixed integer coefficients at any fixed polynomial preprocessing exponent. A related index supports adaptive approximate top lists, with search exponent 1 − ξ² for fixed rational normalized score slack ξ between zero and one.",
+  "description": "For dynamic softmax attention with weights n raised to C times a normalized inner product, a randomized word-RAM index samples rows and estimates a scalar mean in polylogarithmic dimension. Construction and space are near-linear. Replacing a row takes polylogarithmic time. The sampler controls the joint law over polynomially many adaptive operations. The worst-case query exponent is 2C/(3√3) up to √3 and 1 − 1/C² thereafter. One index adapts to the coefficient supplied with each query up to a fixed rational cap. For each fixed C > 0, even polynomially many ordered records encoded separately by row require a positive probe exponent for one static estimate. With near-linear records and total weight at least n, the exponent is optimal in that model for rational C at least √3. Under randomized low-dimensional Orthogonal Vectors, for each fixed polynomial build bound and positive query saving, all sufficiently large fixed integer coefficients are hard even on Boolean inputs.\n\nThe bounds now include weak coefficients, an explicit error term in the query exponent, a lower bound using repeated keys, a quantitative hard coefficient and a lower bound for approximate top lists of adaptive length.",
   "keywords": [
     "softmax attention",
     "dynamic data structures",
